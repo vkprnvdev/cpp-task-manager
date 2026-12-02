@@ -32,6 +32,7 @@ _deps/
 *.ilk
 *.dwo
 task_server
+task_tests
 
 vcpkg_installed/
 
