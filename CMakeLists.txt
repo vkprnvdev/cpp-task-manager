@@ -56,5 +56,8 @@ endif()
 add_executable(task_server backend/src/main.cpp)
 target_link_libraries(task_server PRIVATE task_core)
 
-add_executable(task_tests tests/test_task_manager.cpp)
+add_executable(task_tests
+    tests/test_task_manager.cpp
+    tests/test_algorithms.cpp
+)
 target_link_libraries(task_tests PRIVATE task_core doctest::doctest)
