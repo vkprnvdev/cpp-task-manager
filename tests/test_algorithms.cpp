@@ -242,3 +242,50 @@ TEST_CASE("Algorithms: filterTasks")
     nothing.tag = "design";
     CHECK(Algorithms::filterTasks(tasks, nothing).empty());
 }
+
+TEST_CASE("Algorithms: Top-N by sort and by BST")
+{
+    std::vector<Task> tasks{
+        makeTask(1, "a", 5, "2026-12-10"), makeTask(2, "b", 10, "2026-12-20"), makeTask(3, "c", 10, "2026-12-05"),
+        makeTask(4, "d", 1, "2026-12-01"), makeTask(5, "e", 7, "2026-12-07"),
+    };
+
+    // 10 (раньше дедлайн - выше), затем 10, 7, 5
+    CHECK(ids(Algorithms::getTopNBySort(tasks, 4)) == std::vector<int>{3, 2, 5, 1});
+    CHECK(ids(Algorithms::getTopNByBST(tasks, 4)) == std::vector<int>{3, 2, 5, 1});
+
+    CHECK(Algorithms::getTopNBySort(tasks, 0).empty());
+    CHECK(Algorithms::getTopNByBST(tasks, 0).empty());
+    CHECK(Algorithms::getTopNBySort(tasks, -3).empty());
+    CHECK(Algorithms::getTopNByBST(tasks, -3).empty());
+    CHECK(Algorithms::getTopNBySort(tasks, 100).size() == 5);
+    CHECK(Algorithms::getTopNByBST(tasks, 100).size() == 5);
+    CHECK(Algorithms::getTopNBySort({}, 3).empty());
+    CHECK(Algorithms::getTopNByBST({}, 3).empty());
+
+    // исходный список не меняется
+    CHECK(ids(tasks) == std::vector<int>{1, 2, 3, 4, 5});
+}
+
+TEST_CASE("Algorithms: Top-N methods agree on random data")
+{
+    const std::vector<Task> source = randomTasks(2000);
+    const int sizes[] = {1, 10, 100, 2000};
+    for (int n : sizes)
+    {
+        CAPTURE(n);
+        CHECK(ids(Algorithms::getTopNBySort(source, n)) == ids(Algorithms::getTopNByBST(source, n)));
+    }
+}
+
+TEST_CASE("Algorithms: Top-N by BST when all keys are equal")
+{
+    // одинаковые приоритет и дедлайн: дерево вырождается в цепочку, порядок решает id
+    std::vector<Task> tasks;
+    for (int i = 3000; i >= 1; i--)
+    {
+        tasks.push_back(makeTask(i, "same", 5, "2026-12-10"));
+    }
+    std::vector<Task> top = Algorithms::getTopNByBST(tasks, 3);
+    CHECK(ids(top) == std::vector<int>{1, 2, 3});
+}

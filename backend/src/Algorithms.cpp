@@ -38,6 +38,24 @@ struct FieldOrder
     }
 };
 
+// Порядок для Top-N: выше приоритет, при равенстве раньше дедлайн, затем меньший id.
+// Совпадает с порядком в DependencyGraph::buildRecommendationOrder
+struct ImportanceOrder
+{
+    bool operator()(const Task &a, const Task &b) const
+    {
+        if (a.priority != b.priority)
+        {
+            return a.priority > b.priority;
+        }
+        if (a.deadline != b.deadline)
+        {
+            return a.deadline < b.deadline;
+        }
+        return a.id < b.id;
+    }
+};
+
 //------------------------------------------------------------
 // Быстрая сортировка, схема Хоара, опорный элемент - средний.
 // Средний опорный не даёт O(n^2) на уже упорядоченном массиве.
@@ -262,6 +280,81 @@ bool matchesFilter(const Task &task, const TaskFilter &filter)
     return true;
 }
 
+//------------------------------------------------------------
+// BST для Top-N. Справа от узла - более важные задачи (ImportanceOrder),
+// поэтому обратный обход (правое поддерево, узел, левое) идёт от самой важной.
+// Дерево не балансируется: на одинаковых приоритете и дедлайне оно вытягивается в цепочку,
+// поэтому вставка, обход и удаление сделаны циклами - рекурсия на 50000 узлах переполнила бы стек.
+//------------------------------------------------------------
+
+void insertNode(BSTNode *&root, const Task &task)
+{
+    ImportanceOrder moreImportant;
+    BSTNode *parent = nullptr;
+    BSTNode *current = root;
+    bool goRight = false;
+    while (current != nullptr)
+    {
+        parent = current;
+        goRight = moreImportant(task, current->data);
+        current = goRight ? current->right : current->left;
+    }
+
+    BSTNode *node = new BSTNode(task);
+    if (parent == nullptr)
+    {
+        root = node;
+    }
+    else if (goRight)
+    {
+        parent->right = node;
+    }
+    else
+    {
+        parent->left = node;
+    }
+}
+
+void collectTopN(BSTNode *root, std::size_t limit, std::vector<Task> &result)
+{
+    std::vector<BSTNode *> stack;
+    BSTNode *current = root;
+    while ((current != nullptr || !stack.empty()) && result.size() < limit)
+    {
+        while (current != nullptr)
+        {
+            stack.push_back(current);
+            current = current->right;
+        }
+        current = stack.back();
+        stack.pop_back();
+        result.push_back(current->data);
+        current = current->left;
+    }
+}
+
+void freeTree(BSTNode *root)
+{
+    std::vector<BSTNode *> stack;
+    if (root != nullptr)
+    {
+        stack.push_back(root);
+    }
+    while (!stack.empty())
+    {
+        BSTNode *node = stack.back();
+        stack.pop_back();
+        if (node->left != nullptr)
+        {
+            stack.push_back(node->left);
+        }
+        if (node->right != nullptr)
+        {
+            stack.push_back(node->right);
+        }
+        delete node;
+    }
+}
 } // namespace
 
 void Algorithms::quickSort(std::vector<Task> &arr, SortField field, bool ascending)
@@ -341,14 +434,43 @@ std::vector<Task> Algorithms::filterTasks(const std::vector<Task> &arr, const Ta
 }
 
 // arr передаётся по значению: сортируем копию, исходный список задач не меняется
-std::vector<Task> Algorithms::getTopNBySort(std::vector<Task> /*arr*/, int /*n*/)
+std::vector<Task> Algorithms::getTopNBySort(std::vector<Task> arr, int n)
 {
-    // TODO (Роль 2): Выборка N задач через полную сортировку
-    return {};
+    if (n <= 0 || arr.empty())
+    {
+        return {};
+    }
+    quickSortRange(arr, 0, lastIndex(arr), ImportanceOrder{});
+    if (static_cast<std::size_t>(n) < arr.size())
+    {
+        arr.resize(static_cast<std::size_t>(n));
+    }
+    return arr;
 }
 
-std::vector<Task> Algorithms::getTopNByBST(const std::vector<Task> & /*arr*/, int /*n*/)
+std::vector<Task> Algorithms::getTopNByBST(const std::vector<Task> &arr, int n)
 {
-    // TODO (Роль 2): Построение BST по priority и обратный in-order обход
-    return {};
+    std::vector<Task> result;
+    if (n <= 0 || arr.empty())
+    {
+        return result;
+    }
+
+    BSTNode *root = nullptr;
+    try
+    {
+        for (const Task &task : arr)
+        {
+            insertNode(root, task);
+        }
+        collectTopN(root, static_cast<std::size_t>(n), result);
+    }
+    catch (...)
+    {
+        // если new не выделил память посреди построения, уже созданные узлы не должны утечь
+        freeTree(root);
+        throw;
+    }
+    freeTree(root);
+    return result;
 }
