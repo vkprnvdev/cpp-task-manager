@@ -147,3 +147,53 @@ TEST_CASE("Algorithms: all three sorts agree on random data")
         }
     }
 }
+
+TEST_CASE("Algorithms: linearSearchByWord")
+{
+    std::vector<Task> tasks{
+        makeTask(1, "Написать отчёт по проекту", 5, "2026-12-10"),
+        makeTask(2, "ОТЧЁТ для кафедры", 5, "2026-12-10"),
+        makeTask(3, "Fix Server bug", 5, "2026-12-10"),
+        makeTask(4, "Ёлка", 5, "2026-12-10"),
+        makeTask(5, "Сервер", 5, "2026-12-10"),
+    };
+
+    CHECK(ids(Algorithms::linearSearchByWord(tasks, "отчёт")) == std::vector<int>{1, 2});
+    CHECK(ids(Algorithms::linearSearchByWord(tasks, "server")) == std::vector<int>{3});
+    CHECK(ids(Algorithms::linearSearchByWord(tasks, "ЁЛ")) == std::vector<int>{4});
+    CHECK(ids(Algorithms::linearSearchByWord(tasks, "серв")) == std::vector<int>{5});
+    CHECK(ids(Algorithms::linearSearchByWord(tasks, "ект")) == std::vector<int>{1}); // подстрока в середине слова
+    CHECK(Algorithms::linearSearchByWord(tasks, "deploy").empty());
+    CHECK(Algorithms::linearSearchByWord(tasks, "очень длинное слово, которого нет").empty());
+    CHECK(Algorithms::linearSearchByWord(tasks, "").size() == tasks.size());
+    CHECK(Algorithms::linearSearchByWord({}, "x").empty());
+}
+
+TEST_CASE("Algorithms: binarySearchById")
+{
+    std::vector<Task> tasks;
+    for (int id = 2; id <= 20; id += 2)
+    {
+        tasks.push_back(makeTask(id, "t", 5, "2026-12-10"));
+    }
+
+    CHECK(Algorithms::binarySearchById(tasks, 2) == 0);
+    CHECK(Algorithms::binarySearchById(tasks, 10) == 4);
+    CHECK(Algorithms::binarySearchById(tasks, 20) == 9);
+    CHECK(Algorithms::binarySearchById(tasks, 1) == -1);
+    CHECK(Algorithms::binarySearchById(tasks, 7) == -1);
+    CHECK(Algorithms::binarySearchById(tasks, 21) == -1);
+    CHECK(Algorithms::binarySearchById({}, 1) == -1);
+
+    // каждый id из большого массива находится на своём месте
+    std::vector<Task> big = randomTasks(1000); // id идут 1..1000 по возрастанию
+    bool allFound = true;
+    for (int i = 0; i < 1000; i++)
+    {
+        if (Algorithms::binarySearchById(big, big[i].id) != i)
+        {
+            allFound = false;
+        }
+    }
+    CHECK(allFound);
+}

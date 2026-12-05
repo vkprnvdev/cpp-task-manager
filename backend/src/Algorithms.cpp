@@ -155,6 +155,67 @@ int lastIndex(const std::vector<Task> &arr)
     return static_cast<int>(arr.size()) - 1;
 }
 
+//------------------------------------------------------------
+// Поиск по слову
+//------------------------------------------------------------
+
+// Нижний регистр для латиницы и кириллицы в UTF-8, чтобы "Отчёт" находился по слову "отчёт".
+// Русская заглавная - это пара байт D0 90..D0 AF (А..Я) или D0 81 (Ё)
+std::string toLowerRu(const std::string &text)
+{
+    std::string result = text;
+    for (std::size_t i = 0; i < result.size(); i++)
+    {
+        unsigned char c = static_cast<unsigned char>(result[i]);
+        if (c >= 'A' && c <= 'Z')
+        {
+            result[i] = static_cast<char>(c - 'A' + 'a');
+        }
+        else if (c == 0xD0 && i + 1 < result.size())
+        {
+            unsigned char next = static_cast<unsigned char>(result[i + 1]);
+            if (next >= 0x90 && next <= 0x9F) // А..П -> а..п (D0 B0..D0 BF)
+            {
+                result[i + 1] = static_cast<char>(next + 0x20);
+            }
+            else if (next >= 0xA0 && next <= 0xAF) // Р..Я -> р..я (D1 80..D1 8F)
+            {
+                result[i] = static_cast<char>(0xD1);
+                result[i + 1] = static_cast<char>(next - 0x20);
+            }
+            else if (next == 0x81) // Ё -> ё (D1 91)
+            {
+                result[i] = static_cast<char>(0xD1);
+                result[i + 1] = static_cast<char>(0x91);
+            }
+        }
+    }
+    return result;
+}
+
+// Прямой поиск подстроки: пробуем каждую позицию text, пока pattern не совпадёт целиком
+bool containsSubstring(const std::string &text, const std::string &pattern)
+{
+    if (pattern.size() > text.size())
+    {
+        return false;
+    }
+    std::size_t lastStart = text.size() - pattern.size();
+    for (std::size_t i = 0; i <= lastStart; i++)
+    {
+        std::size_t j = 0;
+        while (j < pattern.size() && text[i + j] == pattern[j])
+        {
+            j++;
+        }
+        if (j == pattern.size())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 void Algorithms::quickSort(std::vector<Task> &arr, SortField field, bool ascending)
@@ -181,15 +242,42 @@ void Algorithms::insertionSort(std::vector<Task> &arr, SortField field, bool asc
     insertionSortAll(arr, FieldOrder{field, ascending});
 }
 
-std::vector<Task> Algorithms::linearSearchByWord(const std::vector<Task> & /*arr*/, const std::string & /*word*/)
+// Пустое слово содержится в любом названии, поэтому возвращаются все задачи
+std::vector<Task> Algorithms::linearSearchByWord(const std::vector<Task> &arr, const std::string &word)
 {
-    // TODO (Роль 2): Линейный поиск по подстроке в name
-    return {};
+    std::vector<Task> result;
+    std::string pattern = toLowerRu(word);
+    for (const Task &task : arr)
+    {
+        if (containsSubstring(toLowerRu(task.name), pattern))
+        {
+            result.push_back(task);
+        }
+    }
+    return result;
 }
 
-int Algorithms::binarySearchById(const std::vector<Task> & /*sortedArr*/, int /*id*/)
+// Массив должен быть упорядочен по id по возрастанию. Возвращает индекс или -1
+int Algorithms::binarySearchById(const std::vector<Task> &sortedArr, int id)
 {
-    // TODO (Роль 2): Бинарный поиск по отсортированному по ID массиву
+    int left = 0;
+    int right = lastIndex(sortedArr);
+    while (left <= right)
+    {
+        int mid = left + (right - left) / 2;
+        if (sortedArr[mid].id == id)
+        {
+            return mid;
+        }
+        if (sortedArr[mid].id < id)
+        {
+            left = mid + 1;
+        }
+        else
+        {
+            right = mid - 1;
+        }
+    }
     return -1;
 }
 
