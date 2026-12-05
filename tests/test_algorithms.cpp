@@ -197,3 +197,48 @@ TEST_CASE("Algorithms: binarySearchById")
     }
     CHECK(allFound);
 }
+
+TEST_CASE("Algorithms: filterTasks")
+{
+    std::vector<Task> tasks{
+        makeTask(1, "a", 9, "2026-12-05", false, {"backend"}),
+        makeTask(2, "b", 3, "2026-12-15", true, {"frontend"}),
+        makeTask(3, "c", 6, "2026-12-25", false, {"backend", "tests"}),
+        makeTask(4, "d", 1, "2027-01-10", true, {}),
+    };
+
+    TaskFilter none;
+    CHECK(ids(Algorithms::filterTasks(tasks, none)) == std::vector<int>{1, 2, 3, 4});
+
+    TaskFilter done;
+    done.status = true;
+    CHECK(ids(Algorithms::filterTasks(tasks, done)) == std::vector<int>{2, 4});
+
+    TaskFilter active;
+    active.status = false; // false - тоже заданное условие, а не "фильтра нет"
+    CHECK(ids(Algorithms::filterTasks(tasks, active)) == std::vector<int>{1, 3});
+
+    TaskFilter priorityRange;
+    priorityRange.minPriority = 3;
+    priorityRange.maxPriority = 6;
+    CHECK(ids(Algorithms::filterTasks(tasks, priorityRange)) == std::vector<int>{2, 3}); // границы включаются
+
+    TaskFilter december;
+    december.deadlineFrom = "2026-12-05";
+    december.deadlineTo = "2026-12-31";
+    CHECK(ids(Algorithms::filterTasks(tasks, december)) == std::vector<int>{1, 2, 3});
+
+    TaskFilter tag;
+    tag.tag = "backend";
+    CHECK(ids(Algorithms::filterTasks(tasks, tag)) == std::vector<int>{1, 3});
+
+    TaskFilter combined;
+    combined.status = false;
+    combined.minPriority = 7;
+    combined.tag = "backend";
+    CHECK(ids(Algorithms::filterTasks(tasks, combined)) == std::vector<int>{1});
+
+    TaskFilter nothing;
+    nothing.tag = "design";
+    CHECK(Algorithms::filterTasks(tasks, nothing).empty());
+}

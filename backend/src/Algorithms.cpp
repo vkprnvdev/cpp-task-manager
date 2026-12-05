@@ -216,6 +216,52 @@ bool containsSubstring(const std::string &text, const std::string &pattern)
     return false;
 }
 
+//------------------------------------------------------------
+// Фильтрация
+//------------------------------------------------------------
+
+bool hasTag(const Task &task, const std::string &tag)
+{
+    for (const std::string &current : task.tags)
+    {
+        if (current == tag)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Незаданное условие фильтра не ограничивает; заданные проверяются все сразу (логическое И)
+bool matchesFilter(const Task &task, const TaskFilter &filter)
+{
+    if (filter.status.has_value() && task.status != filter.status.value())
+    {
+        return false;
+    }
+    if (filter.minPriority.has_value() && task.priority < filter.minPriority.value())
+    {
+        return false;
+    }
+    if (filter.maxPriority.has_value() && task.priority > filter.maxPriority.value())
+    {
+        return false;
+    }
+    if (filter.deadlineFrom.has_value() && task.deadline < filter.deadlineFrom.value())
+    {
+        return false;
+    }
+    if (filter.deadlineTo.has_value() && task.deadline > filter.deadlineTo.value())
+    {
+        return false;
+    }
+    if (filter.tag.has_value() && !hasTag(task, filter.tag.value()))
+    {
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 void Algorithms::quickSort(std::vector<Task> &arr, SortField field, bool ascending)
@@ -281,12 +327,20 @@ int Algorithms::binarySearchById(const std::vector<Task> &sortedArr, int id)
     return -1;
 }
 
-std::vector<Task> Algorithms::filterTasks(const std::vector<Task> & /*arr*/, const TaskFilter & /*filter*/)
+std::vector<Task> Algorithms::filterTasks(const std::vector<Task> &arr, const TaskFilter &filter)
 {
-    // TODO (Роль 2): Комбинационная фильтрация
-    return {};
+    std::vector<Task> result;
+    for (const Task &task : arr)
+    {
+        if (matchesFilter(task, filter))
+        {
+            result.push_back(task);
+        }
+    }
+    return result;
 }
 
+// arr передаётся по значению: сортируем копию, исходный список задач не меняется
 std::vector<Task> Algorithms::getTopNBySort(std::vector<Task> /*arr*/, int /*n*/)
 {
     // TODO (Роль 2): Выборка N задач через полную сортировку
