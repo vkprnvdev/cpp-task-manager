@@ -1,0 +1,122 @@
+[
+  {
+    "id": 1,
+    "name": "Настроить CI/CD пайплайн",
+    "priority": 10,
+    "status": false,
+    "deadline": "2026-12-10",
+    "tags": ["devops", "urgent", "backend"]
+  },
+  {
+    "id": 2,
+    "name": "Написать документацию API",
+    "priority": 7,
+    "status": false,
+    "deadline": "2026-12-15",
+    "tags": ["docs", "backend"]
+  },
+  {
+    "id": 3,
+    "name": "Исправить баг в авторизации",
+    "priority": 9,
+    "status": true,
+    "deadline": "2026-12-05",
+    "tags": ["bug", "security", "backend"]
+  },
+  {
+    "id": 4,
+    "name": "Сверстать главную страницу",
+    "priority": 6,
+    "status": false,
+    "deadline": "2026-12-20",
+    "tags": ["frontend", "ui"]
+  },
+  {
+    "id": 5,
+    "name": "Добавить тёмную тему",
+    "priority": 5,
+    "status": false,
+    "deadline": "2026-12-25",
+    "tags": ["frontend", "ui", "enhancement"]
+  },
+  {
+    "id": 6,
+    "name": "Настроить ESLint и Prettier",
+    "priority": 4,
+    "status": true,
+    "deadline": "2026-12-01",
+    "tags": ["devops", "frontend"]
+  },
+  {
+    "id": 7,
+    "name": "Оптимизировать запросы к БД",
+    "priority": 8,
+    "status": false,
+    "deadline": "2026-12-18",
+    "tags": ["backend", "performance", "database"]
+  },
+  {
+    "id": 8,
+    "name": "Покрыть тестами Auth модуль",
+    "priority": 7,
+    "status": false,
+    "deadline": "2026-12-22",
+    "tags": ["testing", "backend"]
+  },
+  {
+    "id": 9,
+    "name": "Создать мокапы для дизайн-системы",
+    "priority": 3,
+    "status": false,
+    "deadline": "2026-12-30",
+    "tags": ["design", "frontend"]
+  },
+  {
+    "id": 10,
+    "name": "Провести код-ревью PR #234",
+    "priority": 6,
+    "status": true,
+    "deadline": "2026-12-08",
+    "tags": ["review", "backend"]
+  },
+  {
+    "id": 11,
+    "name": "Обновить зависимости проекта",
+    "priority": 5,
+    "status": false,
+    "deadline": "2026-12-28",
+    "tags": ["maintenance", "devops"]
+  },
+  {
+    "id": 12,
+    "name": "Реализовать WebSocket уведомления",
+    "priority": 9,
+    "status": false,
+    "deadline": "2026-12-20",
+    "tags": ["backend", "feature", "realtime"]
+  },
+  {
+    "id": 13,
+    "name": "Добавить пагинацию в списки",
+    "priority": 4,
+    "status": false,
+    "deadline": "2026-12-12",
+    "tags": ["frontend", "backend"]
+  },
+  {
+    "id": 14,
+    "name": "Настроить мониторинг ошибок (Sentry)",
+    "priority": 8,
+    "status": false,
+    "deadline": "2026-12-15",
+    "tags": ["devops", "monitoring"]
+  },
+  {
+    "id": 15,
+    "name": "Написать README для фронтенда",
+    "priority": 2,
+    "status": false,
+    "deadline": "2026-12-31",
+    "tags": ["docs", "frontend"]
+  }
+]
