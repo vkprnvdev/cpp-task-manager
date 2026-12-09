@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <string>
 #include <vector>
 
 namespace
@@ -33,6 +34,15 @@ TEST_CASE("Benchmark: report содержит обязательные секц�
     CHECK(report.contains("sizes"));
     CHECK(report.contains("results"));
     CHECK(report.contains("complexity"));
+
+    const char *const complexityKeys[] = {"quickSort",    "mergeSort",  "insertionSort", "linearSearch",
+                                          "binarySearch", "topNBySort", "topNByBST"};
+    for (const char *key : complexityKeys)
+    {
+        CHECK(report["complexity"].contains(key));
+        CHECK(report["complexity"][key].is_string());
+        CHECK(!report["complexity"][key].get<std::string>().empty());
+    }
 
     CHECK(report["meta"]["unit"] == "us");
     CHECK(report["meta"]["topN"] == 10);

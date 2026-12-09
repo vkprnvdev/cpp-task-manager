@@ -24,9 +24,6 @@ constexpr int BINARY_SEARCH_ITERATIONS = 1000;
 constexpr int MIN_PRIORITY = 1;
 constexpr int MAX_PRIORITY = 10;
 
-// volatile-приёмник: не даёт оптимизатору выкинуть вызовы, чей результат не используется
-volatile long long sink = 0;
-
 double rawMicros(std::chrono::steady_clock::duration elapsed)
 {
     return std::chrono::duration<double, std::micro>(elapsed).count();
@@ -85,7 +82,7 @@ std::vector<Task> generateTasks(int size, std::mt19937 &gen)
             task.tags.push_back(TAG_POOL[tagIndexDist(gen)]);
         }
 
-        tasks.push_back(task);
+        tasks.push_back(std::move(task));
     }
     return tasks;
 }
@@ -97,14 +94,13 @@ void shuffleManual(std::vector<Task> &tasks, std::mt19937 &gen)
     {
         std::uniform_int_distribution<std::size_t> dist(0, i - 1);
         const std::size_t j = dist(gen);
-        const Task tmp = tasks[i - 1];
-        tasks[i - 1] = tasks[j];
-        tasks[j] = tmp;
+        std::swap(tasks[i - 1], tasks[j]);
     }
 }
 
 double measureSort(const std::vector<Task> &source, SortMethod method)
 {
+    volatile long long sink = 0;
     std::vector<Task> copy = source; // копия ДО таймера, чтобы не искажать замер
 
     const auto start = std::chrono::steady_clock::now();
@@ -128,6 +124,7 @@ double measureSort(const std::vector<Task> &source, SortMethod method)
 
 double measureBinarySearch(const std::vector<Task> &sortedById, int size, std::mt19937 &gen)
 {
+    volatile long long sink = 0;
     std::uniform_int_distribution<int> targetDist(1, size);
     std::vector<int> targets(static_cast<std::size_t>(BINARY_SEARCH_ITERATIONS));
     for (std::size_t i = 0; i < targets.size(); ++i)
@@ -147,6 +144,7 @@ double measureBinarySearch(const std::vector<Task> &sortedById, int size, std::m
 
 double measureLinearSearch(const std::vector<Task> &tasks)
 {
+    volatile long long sink = 0;
     const auto start = std::chrono::steady_clock::now();
     for (int run = 0; run < LINEAR_SEARCH_RUNS; ++run)
     {
@@ -160,6 +158,7 @@ double measureLinearSearch(const std::vector<Task> &tasks)
 
 double measureTopNBySort(const std::vector<Task> &tasks)
 {
+    volatile long long sink = 0;
     const auto start = std::chrono::steady_clock::now();
     const std::vector<Task> top = Algorithms::getTopNBySort(tasks, TOP_N);
     const auto end = std::chrono::steady_clock::now();
@@ -170,6 +169,7 @@ double measureTopNBySort(const std::vector<Task> &tasks)
 
 double measureTopNByBST(const std::vector<Task> &tasks)
 {
+    volatile long long sink = 0;
     const auto start = std::chrono::steady_clock::now();
     const std::vector<Task> top = Algorithms::getTopNByBST(tasks, TOP_N);
     const auto end = std::chrono::steady_clock::now();

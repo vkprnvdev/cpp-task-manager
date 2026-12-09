@@ -106,6 +106,9 @@ TEST_CASE("DependencyGraph: hasCycleDFS находит цикл и не пута
 TEST_CASE("DependencyGraph: hasCycleDFS проверяет все компоненты связности")
 {
     DependencyGraph g;
+    g.addDependency(2, 1);
+    g.addDependency(3, 2); // первая компонента: цепочка без цикла
+
     g.addDependency(11, 10);
     g.addDependency(10, 11); // цикл во второй компоненте
 
