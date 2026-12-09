@@ -49,3 +49,42 @@ TEST_CASE("DependencyGraph: removeTask удаляет входящие и исх
     CHECK(adj.at(3).empty());
     CHECK(adj.at(4).empty());
 }
+
+
+TEST_CASE("DependencyGraph: hasCycleDFS на пустом графе и цепочке")
+{
+    DependencyGraph g;
+    CHECK_FALSE(g.hasCycleDFS());
+
+    g.addDependency(2, 1);
+    g.addDependency(3, 2);
+    CHECK_FALSE(g.hasCycleDFS());
+}
+
+TEST_CASE("DependencyGraph: hasCycleDFS находит цикл и не путает его с ромбом")
+{
+    DependencyGraph romb;
+    romb.addDependency(2, 1);
+    romb.addDependency(3, 1);
+    romb.addDependency(4, 2);
+    romb.addDependency(4, 3);
+    CHECK_FALSE(romb.hasCycleDFS()); // ромб - это не цикл
+
+    DependencyGraph cycle;
+    cycle.addDependency(2, 1);
+    cycle.addDependency(3, 2);
+    cycle.addDependency(1, 3); // 1 -> 2 -> 3 -> 1
+    CHECK(cycle.hasCycleDFS());
+
+    cycle.removeDependency(1, 3);
+    CHECK_FALSE(cycle.hasCycleDFS());
+}
+
+TEST_CASE("DependencyGraph: hasCycleDFS проверяет все компоненты связности")
+{
+    DependencyGraph g;
+    g.addDependency(11, 10);
+    g.addDependency(10, 11); // цикл во второй компоненте
+
+    CHECK(g.hasCycleDFS());
+}

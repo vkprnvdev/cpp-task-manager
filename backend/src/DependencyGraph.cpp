@@ -1,5 +1,13 @@
 #include "DependencyGraph.h"
 #include <cstddef>
+#include <utility>
+
+namespace
+{
+    constexpr int WHITE = 0; //ещё не посещали
+    constexpr int GRAY = 1; //сейчас в «текущем пути» — зашли, но не вышли
+    constexpr int BLACK = 2; //обработана полностью, все её потомки пройдены
+} // namespace
 
 bool DependencyGraph::addDependency(int taskId, int dependsOnId)
 {
@@ -72,7 +80,48 @@ void DependencyGraph::clear()
 
 bool DependencyGraph::hasCycleDFS() const
 {
-    // TODO (Роль 3): Поиск цикла через DFS
+    std::unordered_map<int, int> color;
+
+    for (const auto &start : adjList)
+    {
+        if (color[start.first] != WHITE)
+        {
+            continue; // уже обработана из другой отправной точки
+        }
+
+        // Стек: (вершина, номер следующего ребёнка). Так обход не упадёт
+        // по стеку вызовов на длинной цепочке зависимостей.
+        std::vector<std::pair<int, std::size_t>> stack;
+        stack.push_back({start.first, 0});
+        color[start.first] = GRAY;
+
+        while (!stack.empty())
+        {
+            const int node = stack.back().first;
+            const auto edges = adjList.find(node);
+
+            if (edges != adjList.end() && stack.back().second < edges->second.size())
+            {
+                const int next = edges->second[stack.back().second];
+                ++stack.back().second;
+
+                if (color[next] == GRAY)
+                {
+                    return true; // обратное ребро на серую вершину = цикл
+                }
+                if (color[next] == WHITE)
+                {
+                    color[next] = GRAY;
+                    stack.push_back({next, 0});
+                }
+            }
+            else
+            {
+                color[node] = BLACK;
+                stack.pop_back();
+            }
+        }
+    }
     return false;
 }
 
