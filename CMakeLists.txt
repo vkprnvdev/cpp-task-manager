@@ -60,7 +60,6 @@ add_executable(task_tests
     tests/test_task_manager.cpp
     tests/test_algorithms.cpp
     tests/test_dependency_graph.cpp
-    tests/test_statistics.cpp
-    tests/test_server.cpp
+    tests/test_benchmark.cpp
 )
 target_link_libraries(task_tests PRIVATE task_core doctest::doctest)

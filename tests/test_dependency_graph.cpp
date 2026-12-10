@@ -1,19 +1,19 @@
 #include "DependencyGraph.h"
-#include "Task.h"
 #include <doctest/doctest.h>
+
+#include <string>
+#include <vector>
 
 namespace
 {
-Task makeTask(int id, const std::string &name, int priority, const std::string &deadline, bool status = false,
-              const std::vector<std::string> &tags = {})
+Task makeTask(int id, int priority, const std::string &deadline = "2026-12-31", bool status = false)
 {
     Task t;
     t.id = id;
-    t.name = name;
+    t.name = "task" + std::to_string(id);
     t.priority = priority;
     t.status = status;
     t.deadline = deadline;
-    t.tags = tags;
     return t;
 }
 
@@ -21,166 +21,169 @@ std::vector<int> ids(const std::vector<Task> &tasks)
 {
     std::vector<int> result;
     for (const Task &t : tasks)
+    {
         result.push_back(t.id);
+    }
     return result;
 }
 } // namespace
 
-TEST_CASE("DependencyGraph: addDependency and removeDependency")
+TEST_CASE("DependencyGraph: addDependency создаёт ребро dependsOn -> task")
 {
     DependencyGraph g;
 
-    CHECK(g.addDependency(2, 1));  // 2 зависит от 1
-    CHECK(g.addDependency(3, 1));  // 3 зависит от 1
-    CHECK(g.addDependency(4, 2));  // 4 зависит от 2
-    CHECK(g.addDependency(4, 3));  // 4 зависит от 3
+    CHECK(g.addDependency(2, 1));       // 1 -> 2: сначала 1, потом 2
+    CHECK_FALSE(g.addDependency(2, 1)); // дубликат
+    CHECK_FALSE(g.addDependency(3, 3)); // петля
 
-    // Дубликат не добавляется
-    CHECK_FALSE(g.addDependency(2, 1));
+    const auto &adj = g.getAdjacencyList();
+    REQUIRE(adj.count(1) == 1);
+    CHECK(adj.at(1) == std::vector<int>{2});
+    CHECK(adj.count(2) == 1);
+    CHECK(adj.at(2).empty());
+    CHECK(adj.count(3) == 0);
+}
 
-    // Петля на себя не добавляется
-    CHECK_FALSE(g.addDependency(5, 5));
+TEST_CASE("DependencyGraph: removeDependency удаляет только нужное ребро")
+{
+    DependencyGraph g;
+    g.addDependency(2, 1);
+    g.addDependency(3, 1);
 
-    // Удаление существующего
     CHECK(g.removeDependency(2, 1));
     CHECK_FALSE(g.removeDependency(2, 1)); // уже удалено
-    CHECK_FALSE(g.removeDependency(99, 1)); // несуществующее
+    CHECK_FALSE(g.removeDependency(5, 9)); // такого ребра нет
+
+    CHECK(g.getAdjacencyList().at(1) == std::vector<int>{3});
+    CHECK(g.getAdjacencyList().at(2).empty());
 }
 
-TEST_CASE("DependencyGraph: hasCycleDFS detects cycles")
+TEST_CASE("DependencyGraph: removeTask удаляет входящие и исходящие рёбра")
 {
     DependencyGraph g;
+    g.addDependency(2, 1); // 1 -> 2
+    g.addDependency(3, 2); // 2 -> 3
+    g.addDependency(4, 2); // 2 -> 4
 
-    // Нет циклов
-    g.addDependency(2, 1);
-    g.addDependency(3, 2);
-    CHECK_FALSE(g.hasCycleDFS());
+    g.removeTask(2);
 
-    // Цикл: 1 -> 2 -> 3 -> 1 (добавляем рёбра по одному, проверяем после каждого)
-    DependencyGraph g2;
-    g2.addDependency(2, 1);
-    g2.addDependency(3, 2);
-    CHECK_FALSE(g2.hasCycleDFS());
-    // Попытка добавить 1->3 создаст цикл, должна быть отклонена
-    CHECK_FALSE(g2.addDependency(1, 3));
-    CHECK_FALSE(g2.hasCycleDFS()); // граф остался ацикличным
-
-    // Цикл из двух вершин
-    DependencyGraph g3;
-    g3.addDependency(2, 1);
-    CHECK_FALSE(g3.hasCycleDFS());
-    CHECK_FALSE(g3.addDependency(1, 2)); // отклонено, так как создаёт цикл
-    CHECK_FALSE(g3.hasCycleDFS());
-}
-
-TEST_CASE("DependencyGraph: addDependency rejects edge creating cycle")
-{
-    DependencyGraph g;
-    g.addDependency(2, 1);
-    g.addDependency(3, 2);
-
-    // Попытка добавить 1 -> 3 создаст цикл 1->2->3->1, должна быть отклонена
-    CHECK_FALSE(g.addDependency(1, 3));
-    CHECK_FALSE(g.hasCycleDFS()); // граф остался ацикличным
-}
-
-TEST_CASE("DependencyGraph: removeTask removes vertex and edges")
-{
-    DependencyGraph g;
-    g.addDependency(2, 1);
-    g.addDependency(3, 1);
-    g.addDependency(4, 2);
-    g.addDependency(4, 3);
-
-    g.removeTask(1);
-
-    // Рёбра из 1 удалены, 2 и 3 больше не имеют входящих от 1
-    // Но 4 всё ещё зависит от 2 и 3
     const auto &adj = g.getAdjacencyList();
-    CHECK(adj.find(1) == adj.end());
-    CHECK(adj.at(2).size() == 1); // 4
-    CHECK(adj.at(3).size() == 1); // 4
-    // 4 может не быть в adjList, если у неё нет исходящих рёбер
-    if (adj.find(4) != adj.end())
-    {
-        CHECK(adj.at(4).empty());
-    }
+    CHECK(adj.count(2) == 0);
+    CHECK(adj.at(1).empty());
+    CHECK(adj.at(3).empty());
+    CHECK(adj.at(4).empty());
 }
 
-TEST_CASE("DependencyGraph: clear removes everything")
+TEST_CASE("DependencyGraph: hasCycleDFS на пустом графе и цепочке")
 {
     DependencyGraph g;
+    CHECK_FALSE(g.hasCycleDFS());
+
     g.addDependency(2, 1);
     g.addDependency(3, 2);
-    g.clear();
-    CHECK(g.getAdjacencyList().empty());
     CHECK_FALSE(g.hasCycleDFS());
 }
 
-TEST_CASE("DependencyGraph: buildRecommendationOrder topological sort with priority")
+TEST_CASE("DependencyGraph: hasCycleDFS находит цикл и не путает его с ромбом")
+{
+    DependencyGraph romb;
+    romb.addDependency(2, 1);
+    romb.addDependency(3, 1);
+    romb.addDependency(4, 2);
+    romb.addDependency(4, 3);
+    CHECK_FALSE(romb.hasCycleDFS()); // ромб - это не цикл
+
+    DependencyGraph cycle;
+    cycle.addDependency(2, 1);
+    cycle.addDependency(3, 2);
+    cycle.addDependency(1, 3); // 1 -> 2 -> 3 -> 1
+    CHECK(cycle.hasCycleDFS());
+
+    cycle.removeDependency(1, 3);
+    CHECK_FALSE(cycle.hasCycleDFS());
+}
+
+TEST_CASE("DependencyGraph: hasCycleDFS проверяет все компоненты связности")
 {
     DependencyGraph g;
-    // 1 -> 2, 1 -> 3, 2 -> 4, 3 -> 4
+    g.addDependency(2, 1);
+    g.addDependency(3, 2); // первая компонента: цепочка без цикла
+
+    g.addDependency(11, 10);
+    g.addDependency(10, 11); // цикл во второй компоненте
+
+    CHECK(g.hasCycleDFS());
+}
+
+TEST_CASE("DependencyGraph: порядок ставит зависимости раньше приоритета")
+{
+    DependencyGraph g;
+    g.addDependency(2, 1); // 2 зависит от 1
+
+    std::vector<Task> tasks = {makeTask(2, 10), makeTask(1, 1)};
+    CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{1, 2});
+}
+
+TEST_CASE("DependencyGraph: независимые задачи идут по убыванию приоритета")
+{
+    DependencyGraph g;
+    std::vector<Task> tasks = {makeTask(1, 3), makeTask(2, 9), makeTask(3, 5)};
+
+    CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{2, 3, 1});
+}
+
+TEST_CASE("DependencyGraph: ромбовидные зависимости")
+{
+    DependencyGraph g;
     g.addDependency(2, 1);
     g.addDependency(3, 1);
     g.addDependency(4, 2);
     g.addDependency(4, 3);
 
-    std::vector<Task> tasks{
-        makeTask(1, "A", 5, "2026-12-10"),
-        makeTask(2, "B", 7, "2026-12-12"),
-        makeTask(3, "C", 7, "2026-12-11"), // тот же приоритет, раньше дедлайн
-        makeTask(4, "D", 3, "2026-12-15"),
-    };
+    std::vector<Task> tasks = {makeTask(1, 5), makeTask(2, 3), makeTask(3, 8), makeTask(4, 10)};
 
-    auto order = g.buildRecommendationOrder(tasks);
-    auto orderedIds = ids(order);
-
-    // 1 должна быть первой (нет зависимостей)
-    CHECK(orderedIds[0] == 1);
-
-    // 2 и 3 зависят от 1, приоритет одинаковый (7), но у 3 раньше дедлайн -> 3 раньше 2
-    CHECK(orderedIds[1] == 3);
-    CHECK(orderedIds[2] == 2);
-
-    // 4 последняя (зависит от 2 и 3)
-    CHECK(orderedIds[3] == 4);
+    CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{1, 3, 2, 4});
 }
 
-TEST_CASE("DependencyGraph: buildRecommendationOrder includes independent tasks")
+TEST_CASE("DependencyGraph: при равном приоритете решают дедлайн и id")
+{
+    DependencyGraph g;
+    std::vector<Task> tasks = {makeTask(1, 5, "2026-12-10"), makeTask(2, 5, "2026-12-01"),
+                               makeTask(3, 5, "2026-12-01")};
+
+    CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{2, 3, 1});
+}
+
+TEST_CASE("DependencyGraph: цикл делает порядок невозможным")
 {
     DependencyGraph g;
     g.addDependency(2, 1);
+    g.addDependency(1, 2);
 
-    std::vector<Task> tasks{
-        makeTask(1, "A", 5, "2026-12-10"),
-        makeTask(2, "B", 7, "2026-12-12"),
-        makeTask(3, "C", 10, "2026-12-01"), // независимая, высокий приоритет
-        makeTask(4, "D", 1, "2026-12-20"),  // независимая, низкий приоритет
-    };
-
-    auto order = g.buildRecommendationOrder(tasks);
-    auto orderedIds = ids(order);
-
-    // 3 (приор 10) должна быть первой среди доступных
-    CHECK(orderedIds[0] == 3);
-    // 1 (нет депенденсий) следующая
-    CHECK(orderedIds[1] == 1);
-    // 2 зависит от 1
-    CHECK(orderedIds[2] == 2);
-    // 4 (приор 1) последняя
-    CHECK(orderedIds[3] == 4);
+    std::vector<Task> tasks = {makeTask(1, 5), makeTask(2, 5)};
+    CHECK(g.buildRecommendationOrder(tasks).empty());
 }
 
-TEST_CASE("DependencyGraph: buildRecommendationOrder handles empty graph")
+TEST_CASE("DependencyGraph: рёбра к неизвестным id игнорируются")
 {
     DependencyGraph g;
-    std::vector<Task> tasks{
-        makeTask(1, "A", 5, "2026-12-10"),
-        makeTask(2, "B", 3, "2026-12-12"),
-    };
-    auto order = g.buildRecommendationOrder(tasks);
-    CHECK(order.size() == 2);
-    // Сортировка по приоритету (нет зависимостей)
-    CHECK(ids(order) == std::vector<int>{1, 2}); // 5 > 3
+    g.addDependency(2, 99); // 99 нет в списке задач
+    g.addDependency(98, 1);
+
+    std::vector<Task> tasks = {makeTask(1, 2), makeTask(2, 7)};
+    CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{2, 1});
+}
+
+TEST_CASE("DependencyGraph: порядок включает все задачи, в том числе выполненные")
+{
+    DependencyGraph g;
+    std::vector<Task> tasks = {makeTask(1, 5, "2026-12-31", true), makeTask(2, 8)};
+
+    CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{2, 1});
+}
+
+TEST_CASE("DependencyGraph: пустой список задач даёт пустой порядок")
+{
+    DependencyGraph g;
+    CHECK(g.buildRecommendationOrder({}).empty());
 }

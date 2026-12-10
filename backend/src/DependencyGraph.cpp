@@ -1,28 +1,135 @@
 #include "DependencyGraph.h"
-#include <queue>
-#include <unordered_set>
-#include <algorithm>
+#include <cstddef>
+#include <utility>
+
+namespace
+{
+constexpr int WHITE = 0; // ещё не посещали
+constexpr int GRAY = 1;  // сейчас в «текущем пути» — зашли, но не вышли
+constexpr int BLACK = 2; // обработана полностью, все её потомки пройдены
+
+// Критерий "должна идти раньше": выше приоритет (10 > 1), затем более ранний
+// дедлайн (YYYY-MM-DD сравнивается лексикографически), затем меньший id.
+bool goesBefore(const Task &a, const Task &b)
+{
+    if (a.priority != b.priority)
+    {
+        return a.priority > b.priority;
+    }
+    if (a.deadline != b.deadline)
+    {
+        return a.deadline < b.deadline;
+    }
+    return a.id < b.id;
+}
+
+// Двоичная куча (max-heap) по индексам задач: на вершине самая приоритетная.
+// Заменяет std::priority_queue, который запрещён ТЗ.
+class ReadyHeap
+{
+  private:
+    const std::vector<Task> &tasks;
+    std::vector<std::size_t> heap;
+
+    bool outranks(std::size_t i, std::size_t j) const
+    {
+        return goesBefore(tasks[heap[i]], tasks[heap[j]]);
+    }
+
+    void swapAt(std::size_t i, std::size_t j)
+    {
+        const std::size_t tmp = heap[i];
+        heap[i] = heap[j];
+        heap[j] = tmp;
+    }
+
+    void siftUp(std::size_t i)
+    {
+        while (i > 0)
+        {
+            const std::size_t parent = (i - 1) / 2;
+            if (!outranks(i, parent))
+            {
+                break;
+            }
+            swapAt(i, parent);
+            i = parent;
+        }
+    }
+
+    void siftDown(std::size_t i)
+    {
+        const std::size_t size = heap.size();
+        while (true)
+        {
+            const std::size_t left = 2 * i + 1;
+            const std::size_t right = left + 1;
+            std::size_t best = i;
+            if (left < size && outranks(left, best))
+            {
+                best = left;
+            }
+            if (right < size && outranks(right, best))
+            {
+                best = right;
+            }
+            if (best == i)
+            {
+                break;
+            }
+            swapAt(i, best);
+            i = best;
+        }
+    }
+
+  public:
+    explicit ReadyHeap(const std::vector<Task> &taskList) : tasks(taskList)
+    {
+    }
+
+    bool empty() const
+    {
+        return heap.empty();
+    }
+
+    void push(std::size_t taskIndex)
+    {
+        heap.push_back(taskIndex);
+        siftUp(heap.size() - 1);
+    }
+
+    std::size_t pop()
+    {
+        const std::size_t top = heap.front();
+        heap.front() = heap.back();
+        heap.pop_back();
+        if (!heap.empty())
+        {
+            siftDown(0);
+        }
+        return top;
+    }
+};
+} // namespace
 
 bool DependencyGraph::addDependency(int taskId, int dependsOnId)
 {
     if (taskId == dependsOnId)
-        return false;
-
-    auto &vec = adjList[dependsOnId];
-    for (int existing : vec)
     {
-        if (existing == taskId)
-            return false;
+        return false; // задача не может зависеть сама от себя
     }
-    vec.push_back(taskId);
 
-    if (hasCycleDFS())
+    std::vector<int> &dependents = adjList[dependsOnId];
+    for (std::size_t i = 0; i < dependents.size(); ++i)
     {
-        vec.pop_back();
-        if (vec.empty())
-            adjList.erase(dependsOnId);
-        return false;
+        if (dependents[i] == taskId)
+        {
+            return false; // такое ребро уже есть
+        }
     }
+
+    dependents.push_back(taskId);
+    adjList[taskId]; // обе вершины должны присутствовать в графе
     return true;
 }
 
@@ -30,16 +137,16 @@ bool DependencyGraph::removeDependency(int taskId, int dependsOnId)
 {
     auto it = adjList.find(dependsOnId);
     if (it == adjList.end())
-        return false;
-
-    auto &vec = it->second;
-    for (auto vit = vec.begin(); vit != vec.end(); ++vit)
     {
-        if (*vit == taskId)
+        return false; // такой предпосылки вообще нет в графе
+    }
+
+    std::vector<int> &dependents = it->second;
+    for (std::size_t i = 0; i < dependents.size(); ++i)
+    {
+        if (dependents[i] == taskId)
         {
-            vec.erase(vit);
-            if (vec.empty())
-                adjList.erase(it);
+            dependents.erase(dependents.begin() + static_cast<std::ptrdiff_t>(i));
             return true;
         }
     }
@@ -48,18 +155,20 @@ bool DependencyGraph::removeDependency(int taskId, int dependsOnId)
 
 void DependencyGraph::removeTask(int taskId)
 {
-    adjList.erase(taskId);
+    adjList.erase(taskId); // исходящие рёбра задачи
 
-    for (auto &[from, vec] : adjList)
+    for (auto &entry : adjList) // входящие рёбра: чистим чужие списки
     {
-        vec.erase(std::remove(vec.begin(), vec.end(), taskId), vec.end());
-    }
-    for (auto it = adjList.begin(); it != adjList.end();)
-    {
-        if (it->second.empty())
-            it = adjList.erase(it);
-        else
-            ++it;
+        std::vector<int> &dependents = entry.second;
+        std::size_t write = 0;
+        for (std::size_t read = 0; read < dependents.size(); ++read)
+        {
+            if (dependents[read] != taskId)
+            {
+                dependents[write++] = dependents[read];
+            }
+        }
+        dependents.resize(write);
     }
 }
 
@@ -68,46 +177,48 @@ void DependencyGraph::clear()
     adjList.clear();
 }
 
-const std::unordered_map<int, std::vector<int>> &DependencyGraph::getAdjacencyList() const
-{
-    return adjList;
-}
-
 bool DependencyGraph::hasCycleDFS() const
 {
     std::unordered_map<int, int> color;
-    std::unordered_set<int> allNodes;
-    for (const auto &[from, vec] : adjList)
-    {
-        allNodes.insert(from);
-        for (int to : vec)
-            allNodes.insert(to);
-    }
 
-    std::function<bool(int)> dfs = [&](int u) -> bool {
-        color[u] = 1;
-        auto it = adjList.find(u);
-        if (it != adjList.end())
+    for (const auto &start : adjList)
+    {
+        if (color[start.first] != WHITE)
         {
-            for (int v : it->second)
-            {
-                int cv = color.count(v) ? color[v] : 0;
-                if (cv == 1)
-                    return true;
-                if (cv == 0 && dfs(v))
-                    return true;
-            }
+            continue; // уже обработана из другой отправной точки
         }
-        color[u] = 2;
-        return false;
-    };
 
-    for (int node : allNodes)
-    {
-        if (!color.count(node))
+        // Стек: (вершина, номер следующего ребёнка). Так обход не упадёт
+        // по стеку вызовов на длинной цепочке зависимостей.
+        std::vector<std::pair<int, std::size_t>> stack;
+        stack.push_back({start.first, 0});
+        color[start.first] = GRAY;
+
+        while (!stack.empty())
         {
-            if (dfs(node))
-                return true;
+            const int node = stack.back().first;
+            const auto edges = adjList.find(node);
+
+            if (edges != adjList.end() && stack.back().second < edges->second.size())
+            {
+                const int next = edges->second[stack.back().second];
+                ++stack.back().second;
+
+                if (color[next] == GRAY)
+                {
+                    return true; // обратное ребро на серую вершину = цикл
+                }
+                if (color[next] == WHITE)
+                {
+                    color[next] = GRAY;
+                    stack.push_back({next, 0});
+                }
+            }
+            else
+            {
+                color[node] = BLACK;
+                stack.pop_back();
+            }
         }
     }
     return false;
@@ -115,92 +226,76 @@ bool DependencyGraph::hasCycleDFS() const
 
 std::vector<Task> DependencyGraph::buildRecommendationOrder(const std::vector<Task> &tasks) const
 {
-    std::unordered_map<int, std::vector<int>> localAdj = adjList;
-    std::unordered_map<int, int> indegree;
-    std::unordered_set<int> allNodes;
-
-    for (const auto &[from, vec] : localAdj)
+    std::unordered_map<int, std::size_t> indexById;
+    for (std::size_t i = 0; i < tasks.size(); ++i)
     {
-        allNodes.insert(from);
-        for (int to : vec)
-            allNodes.insert(to);
-    }
-    for (const Task &t : tasks)
-        allNodes.insert(t.id);
-
-    for (int node : allNodes)
-        indegree[node] = 0;
-    for (const auto &[from, vec] : localAdj)
-    {
-        for (int to : vec)
-            indegree[to]++;
+        indexById.emplace(tasks[i].id, i);
     }
 
-    auto findTask = [&](int id) -> const Task* {
-        for (const Task &t : tasks)
-            if (t.id == id)
-                return &t;
-        return nullptr;
-    };
-
-    auto cmp = [&](int a, int b) {
-        const Task *ta = findTask(a);
-        const Task *tb = findTask(b);
-        int pa = ta ? ta->priority : 0;
-        int pb = tb ? tb->priority : 0;
-        if (pa != pb)
-            return pa < pb;
-        std::string da = ta ? ta->deadline : "9999-99-99";
-        std::string db = tb ? tb->deadline : "9999-99-99";
-        if (da != db)
-            return da > db;
-        return a > b;
-    };
-    std::priority_queue<int, std::vector<int>, decltype(cmp)> pq(cmp);
-
-    for (const auto &[node, deg] : indegree)
+    // Входящая степень = число предпосылок, которые ещё не выполнены.
+    // Рёбра к id, которых нет в tasks, игнорируются.
+    std::vector<int> inDegree(tasks.size(), 0);
+    for (const auto &edges : adjList)
     {
-        if (deg == 0)
-            pq.push(node);
-    }
-
-    std::vector<Task> result;
-    result.reserve(tasks.size());
-
-    while (!pq.empty())
-    {
-        int u = pq.top();
-        pq.pop();
-
-        for (const Task &t : tasks)
+        if (indexById.find(edges.first) == indexById.end())
         {
-            if (t.id == u)
-            {
-                result.push_back(t);
-                break;
-            }
+            continue;
         }
-
-        auto it = localAdj.find(u);
-        if (it != localAdj.end())
+        for (std::size_t k = 0; k < edges.second.size(); ++k)
         {
-            for (int v : it->second)
+            const auto target = indexById.find(edges.second[k]);
+            if (target != indexById.end())
             {
-                indegree[v]--;
-                if (indegree[v] == 0)
-                    pq.push(v);
+                ++inDegree[target->second];
             }
         }
     }
 
-    std::unordered_set<int> inResult;
-    for (const Task &t : result)
-        inResult.insert(t.id);
-    for (const Task &t : tasks)
+    ReadyHeap ready(tasks);
+    for (std::size_t i = 0; i < tasks.size(); ++i)
     {
-        if (!inResult.count(t.id))
-            result.push_back(t);
+        if (inDegree[i] == 0)
+        {
+            ready.push(i);
+        }
     }
 
-    return result;
+    std::vector<Task> order;
+    order.reserve(tasks.size());
+
+    while (!ready.empty())
+    {
+        const std::size_t current = ready.pop();
+        order.push_back(tasks[current]);
+
+        const auto edges = adjList.find(tasks[current].id);
+        if (edges == adjList.end())
+        {
+            continue;
+        }
+        for (std::size_t k = 0; k < edges->second.size(); ++k)
+        {
+            const auto next = indexById.find(edges->second[k]);
+            if (next == indexById.end())
+            {
+                continue;
+            }
+            --inDegree[next->second];
+            if (inDegree[next->second] == 0)
+            {
+                ready.push(next->second);
+            }
+        }
+    }
+
+    if (order.size() != tasks.size())
+    {
+        return {}; // в графе цикл - корректный порядок не существует
+    }
+    return order;
+}
+
+const std::unordered_map<int, std::vector<int>> &DependencyGraph::getAdjacencyList() const
+{
+    return adjList;
 }
