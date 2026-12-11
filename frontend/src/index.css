@@ -1274,3 +1274,13 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+.btn svg {
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+}
+
+.btn-ghost {
+  padding: 0.5rem 0.625rem;
+}
