@@ -1,95 +1,29 @@
-# Backend (C++17)
+# Backend (C++17) & Full-Stack Run Guide
 
-## Быстрый старт (полный стек)
+## Требования
 
-```bash
-# 1. Бэкенд
-cmake -B build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-cmake --build build -j
-./build/Debug/task_server.exe
+- **C++17 компилятор** (`g++` / `clang++` / MSVC) + **CMake 3.16+**
+- **Node.js 20+ и npm** (для веб-интерфейса в `frontend/`)
+- Внешние C++ зависимости (`nlohmann/json`, `cpp-httplib`, `doctest`) скачиваются автоматически через `CMake FetchContent`.
 
-# 2. Фронтенд (в другом терминале)
-cd ../frontend
-npm install
-npm run dev
-# Открыть http://localhost:5173
-```
+---
 
-## Сборка бэкенда
+## Быстрый старт (Linux / macOS / Windows)
 
+### 1. Сборка C++ бэкенда и юнит-тестов
+
+**Linux (Arch / Ubuntu) и macOS:**
 ```bash
 cmake -B build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
-cmake --build build -j
-./build/Debug/task_tests.exe   # тесты
-```
+cmake --build build --parallel
+./build/task_tests
 
-## Запуск сервера
+**Windows (PowerShell + Visual Studio / MSVC):**
+cmake -B build -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+cmake --build build --config Release --parallel
+.\build\Release\task_tests.exe
 
-```bash
-# Порт 8080
-./build/Debug/task_server.exe
-```
-
-Сервер поднимется на `http://localhost:8080`
-
-## Эндпоинты
-
-| Метод | Путь | Описание |
-|-------|------|----------|
-| GET | `/api/health` | Проверка работоспособности |
-| GET | `/api/tasks` | Список всех задач |
-| POST | `/api/tasks` | Создать задачу |
-| PUT | `/api/tasks/{id}` | Обновить задачу |
-| DELETE | `/api/tasks/{id}` | Удалить задачу |
-| POST | `/api/tasks/import` | Импорт JSON/CSV |
-| GET | `/api/stats` | Статистика |
-| GET | `/api/tasks/recommended` | Рекомендованный порядок |
-| GET | `/api/benchmarks` | Бенчмарки алгоритмов |
-
-## Импорт задач
-
-```bash
-# JSON
-curl -X POST http://localhost:8080/api/tasks/import \
-  -H "Content-Type: application/json" \
-  -d @import_test.json
-
-# CSV
-curl -X POST http://localhost:8080/api/tasks/import \
-  -H "Content-Type: application/json" \
-  -d '{"format":"csv","content":"id,name,priority,status,deadline,tags\n1,Task,5,false,2026-12-10,tag1"}'
-```
-
-## Структура
-
-```
-backend/
-├── include/          # Заголовочные файлы
-├── src/              # Реализация
-│   ├── TaskManager.cpp
-│   ├── Algorithms.cpp
-│   ├── DependencyGraph.cpp
-│   ├── Benchmark.cpp
-│   ├── Statistics.cpp
-│   ├── Server.cpp
-│   └── main.cpp
-```
-
-## Зависимости (скачиваются автоматически)
-
-- **nlohmann/json** — JSON
-- **cpp-httplib** — HTTP сервер
-- **doctest** — тесты
-
-## Полезные команды
-
-```bash
-# Пересборка после изменений
-cmake --build build -j
-
-# Очистка сборки
-rm -rf build
-
-# Форматирование (clang-format)
-clang-format -i backend/include/*.h backend/src/*.cpp
-```
+**Windows (MinGW / MSYS2):**
+cmake -B build -G "MinGW Makefiles" -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+cmake --build build --parallel
+./build/task_tests.exe

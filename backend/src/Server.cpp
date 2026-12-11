@@ -2,16 +2,15 @@
 #include "Algorithms.h"
 #include "Benchmark.h"
 #include "Statistics.h"
-#include <httplib.h>
-#include <iostream>
 #include <chrono>
+#include <ctime>
+#include <httplib.h>
 #include <iomanip>
-#include <sstream>
+#include <iostream>
 #include <mutex>
-#include <vector>
+#include <sstream>
 #include <string>
-#include <optional>
-#include <algorithm>
+#include <vector>
 
 Server::Server(TaskManager &tm, DependencyGraph &dg) : taskManager(tm), graph(dg)
 {
@@ -144,7 +143,8 @@ void Server::start(int port)
                 else
                 {
                     res.status = 404;
-                    res.set_content(nlohmann::json({{"error", "Task not found after update"}}).dump(), "application/json");
+                    res.set_content(nlohmann::json({{"error", "Task not found after update"}}).dump(),
+                                    "application/json");
                 }
             }
             else
@@ -206,14 +206,18 @@ void Server::start(int port)
             else
             {
                 res.status = 400;
-                res.set_content(nlohmann::json({{"error", "Unknown format. Use 'csv' or 'json'"}}).dump(), "application/json");
+                res.set_content(nlohmann::json({{"error", "Unknown format. Use 'csv' or 'json'"}}).dump(),
+                                "application/json");
                 return;
             }
 
             if (success)
             {
                 graph.clear();
-                res.set_content(nlohmann::json({{"status", "ok"}, {"count", static_cast<int>(taskManager.getAllTasks().size())}}).dump(), "application/json");
+                res.set_content(
+                    nlohmann::json({{"status", "ok"}, {"count", static_cast<int>(taskManager.getAllTasks().size())}})
+                        .dump(),
+                    "application/json");
             }
             else
             {
@@ -234,7 +238,8 @@ void Server::start(int port)
         if (format != "csv" && format != "json")
         {
             res.status = 400;
-            res.set_content(nlohmann::json({{"error", "Unknown format. Use 'csv' or 'json'"}}).dump(), "application/json");
+            res.set_content(nlohmann::json({{"error", "Unknown format. Use 'csv' or 'json'"}}).dump(),
+                            "application/json");
             return;
         }
 
@@ -258,23 +263,44 @@ void Server::start(int port)
             std::string directionStr = req.get_param_value("direction");
 
             SortMethod method = SortMethod::QUICK;
-            if (methodStr == "merge") method = SortMethod::MERGE;
-            else if (methodStr == "insertion") method = SortMethod::INSERTION;
+            if (methodStr == "merge")
+            {
+                method = SortMethod::MERGE;
+            }
+            else if (methodStr == "insertion")
+            {
+                method = SortMethod::INSERTION;
+            }
 
             SortField field = SortField::PRIORITY;
-            if (fieldStr == "deadline") field = SortField::DEADLINE;
-            else if (fieldStr == "name") field = SortField::NAME;
+            if (fieldStr == "deadline")
+            {
+                field = SortField::DEADLINE;
+            }
+            else if (fieldStr == "name")
+            {
+                field = SortField::NAME;
+            }
 
             bool ascending = true;
-            if (directionStr == "desc") ascending = false;
+            if (directionStr == "desc")
+            {
+                ascending = false;
+            }
 
             std::vector<Task> tasks = taskManager.getAllTasks();
             if (method == SortMethod::QUICK)
+            {
                 Algorithms::quickSort(tasks, field, ascending);
+            }
             else if (method == SortMethod::MERGE)
+            {
                 Algorithms::mergeSort(tasks, field, ascending);
+            }
             else
+            {
                 Algorithms::insertionSort(tasks, field, ascending);
+            }
 
             res.set_content(nlohmann::json(tasks).dump(), "application/json");
         }
@@ -304,27 +330,45 @@ void Server::start(int port)
     // ==================== Binary Search ====================
     svr->Get("/api/tasks/by-id", [this](const httplib::Request &req, httplib::Response &res) {
         std::lock_guard<std::mutex> lock(mutex_);
-        std::string idStr = req.get_param_value("id");
-        if (idStr.empty())
+        try
+        {
+            std::string idStr = req.get_param_value("id");
+            if (idStr.empty())
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Query parameter 'id' is required"}}).dump(),
+                                "application/json");
+                return;
+            }
+
+            std::size_t pos = 0;
+            int id = std::stoi(idStr, &pos);
+            if (pos != idStr.size())
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Query parameter 'id' must be an integer"}}).dump(),
+                                "application/json");
+                return;
+            }
+
+            std::vector<Task> tasks = taskManager.getAllTasks();
+            sortTasksById(tasks);
+            int idx = Algorithms::binarySearchById(tasks, id);
+
+            if (idx >= 0)
+            {
+                res.set_content(nlohmann::json(tasks[static_cast<std::size_t>(idx)]).dump(), "application/json");
+            }
+            else
+            {
+                res.status = 404;
+                res.set_content(nlohmann::json({{"error", "Task not found"}}).dump(), "application/json");
+            }
+        }
+        catch (const std::exception &e)
         {
             res.status = 400;
-            res.set_content(nlohmann::json({{"error", "Query parameter 'id' is required"}}).dump(), "application/json");
-            return;
-        }
-
-        int id = std::stoi(idStr);
-        std::vector<Task> tasks = taskManager.getAllTasks();
-        sortTasksById(tasks);
-        int idx = Algorithms::binarySearchById(tasks, id);
-
-        if (idx >= 0)
-        {
-            res.set_content(nlohmann::json(tasks[idx]).dump(), "application/json");
-        }
-        else
-        {
-            res.status = 404;
-            res.set_content(nlohmann::json({{"error", "Task not found"}}).dump(), "application/json");
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
         }
     });
 
@@ -338,24 +382,45 @@ void Server::start(int port)
             std::string statusStr = req.get_param_value("status");
             if (!statusStr.empty())
             {
-                if (statusStr == "true") filter.status = true;
-                else if (statusStr == "false") filter.status = false;
+                if (statusStr == "true")
+                {
+                    filter.status = true;
+                }
+                else if (statusStr == "false")
+                {
+                    filter.status = false;
+                }
             }
 
             std::string minPrioStr = req.get_param_value("minPriority");
-            if (!minPrioStr.empty()) filter.minPriority = std::stoi(minPrioStr);
+            if (!minPrioStr.empty())
+            {
+                filter.minPriority = std::stoi(minPrioStr);
+            }
 
             std::string maxPrioStr = req.get_param_value("maxPriority");
-            if (!maxPrioStr.empty()) filter.maxPriority = std::stoi(maxPrioStr);
+            if (!maxPrioStr.empty())
+            {
+                filter.maxPriority = std::stoi(maxPrioStr);
+            }
 
             std::string deadlineFrom = req.get_param_value("deadlineFrom");
-            if (!deadlineFrom.empty()) filter.deadlineFrom = deadlineFrom;
+            if (!deadlineFrom.empty())
+            {
+                filter.deadlineFrom = deadlineFrom;
+            }
 
             std::string deadlineTo = req.get_param_value("deadlineTo");
-            if (!deadlineTo.empty()) filter.deadlineTo = deadlineTo;
+            if (!deadlineTo.empty())
+            {
+                filter.deadlineTo = deadlineTo;
+            }
 
             std::string tag = req.get_param_value("tag");
-            if (!tag.empty()) filter.tag = tag;
+            if (!tag.empty())
+            {
+                filter.tag = tag;
+            }
 
             std::vector<Task> tasks = taskManager.getAllTasks();
             std::vector<Task> results = Algorithms::filterTasks(tasks, filter);
@@ -379,7 +444,8 @@ void Server::start(int port)
             if (nStr.empty())
             {
                 res.status = 400;
-                res.set_content(nlohmann::json({{"error", "Query parameter 'n' is required"}}).dump(), "application/json");
+                res.set_content(nlohmann::json({{"error", "Query parameter 'n' is required"}}).dump(),
+                                "application/json");
                 return;
             }
 
@@ -442,7 +508,9 @@ void Server::start(int port)
             if (taskId <= 0 || dependsOnId <= 0)
             {
                 res.status = 400;
-                res.set_content(nlohmann::json({{"error", "Both taskId and dependsOnId must be positive integers"}}).dump(), "application/json");
+                res.set_content(
+                    nlohmann::json({{"error", "Both taskId and dependsOnId must be positive integers"}}).dump(),
+                    "application/json");
                 return;
             }
 
@@ -456,7 +524,9 @@ void Server::start(int port)
             if (!graph.addDependency(taskId, dependsOnId))
             {
                 res.status = 400;
-                res.set_content(nlohmann::json({{"error", "Dependency already exists or task cannot depend on itself"}}).dump(), "application/json");
+                res.set_content(
+                    nlohmann::json({{"error", "Dependency already exists or task cannot depend on itself"}}).dump(),
+                    "application/json");
                 return;
             }
 
@@ -464,7 +534,8 @@ void Server::start(int port)
             {
                 graph.removeDependency(taskId, dependsOnId);
                 res.status = 400;
-                res.set_content(nlohmann::json({{"error", "Cannot add dependency: cycle detected"}}).dump(), "application/json");
+                res.set_content(nlohmann::json({{"error", "Cannot add dependency: cycle detected"}}).dump(),
+                                "application/json");
                 return;
             }
 
@@ -486,7 +557,9 @@ void Server::start(int port)
             if (taskIdStr.empty() || dependsOnIdStr.empty())
             {
                 res.status = 400;
-                res.set_content(nlohmann::json({{"error", "Both taskId and dependsOnId query parameters are required"}}).dump(), "application/json");
+                res.set_content(
+                    nlohmann::json({{"error", "Both taskId and dependsOnId query parameters are required"}}).dump(),
+                    "application/json");
                 return;
             }
             int taskId = std::stoi(taskIdStr);
@@ -495,7 +568,9 @@ void Server::start(int port)
             if (taskId <= 0 || dependsOnId <= 0)
             {
                 res.status = 400;
-                res.set_content(nlohmann::json({{"error", "Both taskId and dependsOnId must be positive integers"}}).dump(), "application/json");
+                res.set_content(
+                    nlohmann::json({{"error", "Both taskId and dependsOnId must be positive integers"}}).dump(),
+                    "application/json");
                 return;
             }
 

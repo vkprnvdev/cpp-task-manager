@@ -714,18 +714,70 @@ const benchmarkMetrics = [
   { path: ['sorting', 'quickSort'], label: 'Quick Sort', tone: 'quick' },
   { path: ['sorting', 'mergeSort'], label: 'Merge Sort', tone: 'merge' },
   { path: ['sorting', 'insertionSort'], label: 'Insertion Sort', tone: 'insertion' },
-  { path: ['searching', 'linearSearch'], label: 'Линейный поиск', tone: 'linear' },
-  { path: ['searching', 'binarySearch'], label: 'Бинарный поиск', tone: 'binary' },
-  { path: ['topN', 'bySort'], label: 'Top-N · Sort', tone: 'top-sort' },
-  { path: ['topN', 'byBST'], label: 'Top-N · BST', tone: 'top-bst' },
+  { path: ['searching', 'linearSearch'], label: 'Линейный поиск', tone: 'insertion' },
+  { path: ['searching', 'binarySearch'], label: 'Бинарный поиск', tone: 'quick' },
+  { path: ['topN', 'bySort'], label: 'Top-N · Sort', tone: 'quick' },
+  { path: ['topN', 'byBST'], label: 'Top-N · BST', tone: 'merge' },
 ]
+
+const sortingSeries = benchmarkMetrics.slice(0, 3)
+const searchingSeries = benchmarkMetrics.slice(3, 5)
+const topNSeries = benchmarkMetrics.slice(5, 7)
 
 function getNestedValue(object, path) {
   return path.reduce((value, key) => value?.[key], object)
 }
 
 function formatBenchmark(value) {
-  return value == null ? '—' : Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })
+  return value == null ? '—' : Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 })
+}
+
+function BenchmarkBarChart({ title, description, rows, series, unit }) {
+  return (
+    <Panel title={title} description={description}>
+      <div className="chart-legend" aria-label={'Легенда: ' + title}>
+        {series.map(metric => (
+          <span key={metric.path.join('.')}><i className={'legend-dot ' + metric.tone} />{metric.label}</span>
+        ))}
+      </div>
+      <div className="benchmark-chart">
+        {rows.map(row => {
+          const rowValues = series
+            .map(metric => getNestedValue(row, metric.path))
+            .filter(value => Number.isFinite(value))
+          const rowMax = Math.max(0.001, ...rowValues)
+          return (
+            <div className="chart-row" key={row.size}>
+              <span className="chart-size">{Number(row.size).toLocaleString()}</span>
+              <div className="chart-bars">
+                {series.map(metric => {
+                  const value = getNestedValue(row, metric.path)
+                  const width = value == null ? 0 : Math.max(2, (value / rowMax) * 100)
+                  return (
+                    <div className="chart-series" key={metric.path.join('.')}>
+                      <span className="chart-series-label">{metric.label}</span>
+                      {value == null
+                        ? <span className="chart-skipped">Не запускался</span>
+                        : (
+                          <div className="chart-track">
+                            <div
+                              className={'chart-bar ' + metric.tone}
+                              style={{ width: width + '%' }}
+                              title={metric.label + ': ' + formatBenchmark(value) + ' ' + unit}
+                            />
+                          </div>
+                        )}
+                      {value != null && <span className="chart-value">{formatBenchmark(value)} {unit}</span>}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </Panel>
+  )
 }
 
 export function BenchmarkReportPage() {
@@ -743,11 +795,7 @@ export function BenchmarkReportPage() {
   }, [])
 
   const rows = data?.results || []
-  const maxSortTime = Math.max(1, ...rows.flatMap(row => [
-    row.sorting?.quickSort,
-    row.sorting?.mergeSort,
-    row.sorting?.insertionSort,
-  ]).filter(value => Number.isFinite(value)))
+  const unit = data?.meta?.unit || 'us'
 
   if (loading) return <div className="loading"><div className="spinner" />Запуск бенчмарков…</div>
   if (error) return <div className="api-error" role="alert"><strong>Не удалось загрузить бенчмарки</strong><span>{error}</span></div>
@@ -761,7 +809,7 @@ export function BenchmarkReportPage() {
         description="Замеры используют детерминированный набор задач. Все значения показаны в микросекундах."
       />
       <div className="benchmark-meta">
-        <div><span>Единицы</span><strong>{data.meta?.unit || 'us'}</strong></div>
+        <div><span>Единицы</span><strong>{unit}</strong></div>
         <div><span>Top-N</span><strong>{data.meta?.topN ?? '—'}</strong></div>
         <div><span>Seed</span><strong>{data.meta?.seed ?? '—'}</strong></div>
         <div><span>Поле сортировки</span><strong>{data.meta?.sortField || '—'}</strong></div>
@@ -799,35 +847,29 @@ export function BenchmarkReportPage() {
         <p className="table-note">— означает, что алгоритм не запускался для этого размера.</p>
       </Panel>
 
-      <Panel title="Время сортировки" description="Ширина полосы показывает относительное время внутри самой большой выборки.">
-        <div className="chart-legend" aria-label="Легенда графика">
-          {benchmarkMetrics.slice(0, 3).map(metric => (
-            <span key={metric.tone}><i className={'legend-dot ' + metric.tone} />{metric.label}</span>
-          ))}
-        </div>
-        <div className="benchmark-chart">
-          {rows.map(row => (
-            <div className="chart-row" key={row.size}>
-              <span className="chart-size">{Number(row.size).toLocaleString()}</span>
-              <div className="chart-bars">
-                {benchmarkMetrics.slice(0, 3).map(metric => {
-                  const value = getNestedValue(row, metric.path)
-                  const width = value == null ? 0 : Math.max(2, (value / maxSortTime) * 100)
-                  return (
-                    <div className="chart-series" key={metric.tone}>
-                      <span className="chart-series-label">{metric.label}</span>
-                      {value == null
-                        ? <span className="chart-skipped">Не запускался</span>
-                        : <div className="chart-track"><div className={'chart-bar ' + metric.tone} style={{ width: width + '%' }} title={metric.label + ': ' + formatBenchmark(value) + ' ' + (data.meta?.unit || 'us')} /></div>}
-                      {value != null && <span className="chart-value">{formatBenchmark(value)} {data.meta?.unit || 'us'}</span>}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
-        </div>
-      </Panel>
+      <BenchmarkBarChart
+        title="Время сортировки (Quick vs Merge vs Insertion)"
+        description="Масштаб нормирован отдельно для каждого размера выборки, чтобы было удобно сравнивать алгоритмы внутри одной строки."
+        rows={rows}
+        series={sortingSeries}
+        unit={unit}
+      />
+
+      <BenchmarkBarChart
+        title="Время поиска (Линейный vs Бинарный)"
+        description="Сравнение линейного поиска по подстроке O(n) и бинарного поиска по ID O(log n) на одном размере выборки."
+        rows={rows}
+        series={searchingSeries}
+        unit={unit}
+      />
+
+      <BenchmarkBarChart
+        title="Выборка Top-N (Полная сортировка vs BST)"
+        description="Сравнение получения N приоритетных задач через Quick Sort и через двоичное дерево поиска (BST)."
+        rows={rows}
+        series={topNSeries}
+        unit={unit}
+      />
 
       {data.complexity && (
         <Panel title="Оценка сложности" description="Асимптотическая сложность алгоритмов из отчёта.">

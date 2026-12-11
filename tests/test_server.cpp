@@ -1,34 +1,23 @@
+#include "DependencyGraph.h"
 #include "Server.h"
 #include "TaskManager.h"
-#include "DependencyGraph.h"
-#include <httplib.h>
-#include <doctest/doctest.h>
-#include <thread>
 #include <chrono>
+#include <doctest/doctest.h>
+#include <httplib.h>
+#include <thread>
 
 namespace
 {
-Task makeTask(int id, const std::string &name, int priority, const std::string &deadline, bool status = false,
-              const std::vector<std::string> &tags = {})
-{
-    Task t;
-    t.id = id;
-    t.name = name;
-    t.priority = priority;
-    t.status = status;
-    t.deadline = deadline;
-    t.tags = tags;
-    return t;
-}
-
 void waitForServer(int port, int maxAttempts = 50)
 {
     for (int i = 0; i < maxAttempts; ++i)
     {
-        httplib::Client cli("localhost", port);
+        httplib::Client cli("127.0.0.1", port);
         auto res = cli.Get("/api/health");
         if (res && res->status == 200)
+        {
             return;
+        }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
 }
@@ -43,7 +32,7 @@ TEST_CASE("Server: health endpoint")
     std::thread serverThread([&server]() { server.start(18081); });
     waitForServer(18081);
 
-    httplib::Client cli("localhost", 18081);
+    httplib::Client cli("127.0.0.1", 18081);
     auto res = cli.Get("/api/health");
     CHECK(res != nullptr);
     CHECK(res->status == 200);
@@ -62,10 +51,12 @@ TEST_CASE("Server: CRUD operations")
     std::thread serverThread([&server]() { server.start(18082); });
     waitForServer(18082);
 
-    httplib::Client cli("localhost", 18082);
+    httplib::Client cli("127.0.0.1", 18082);
 
     // Create task
-    auto createRes = cli.Post("/api/tasks", R"({"name":"Test Task","priority":7,"deadline":"2026-12-20","tags":["backend"]})", "application/json");
+    auto createRes =
+        cli.Post("/api/tasks", R"({"name":"Test Task","priority":7,"deadline":"2026-12-20","tags":["backend"]})",
+                 "application/json");
     CHECK(createRes != nullptr);
     CHECK(createRes->status == 201);
     nlohmann::json created = nlohmann::json::parse(createRes->body);
@@ -82,7 +73,10 @@ TEST_CASE("Server: CRUD operations")
     CHECK(tasks.size() == 1);
 
     // Update task
-    auto updateRes = cli.Put("/api/tasks/" + std::to_string(id), R"({"name":"Updated","priority":10,"deadline":"2026-12-25","status":true,"tags":["urgent"]})", "application/json");
+    auto updateRes =
+        cli.Put("/api/tasks/" + std::to_string(id),
+                R"({"name":"Updated","priority":10,"deadline":"2026-12-25","status":true,"tags":["urgent"]})",
+                "application/json");
     CHECK(updateRes != nullptr);
     CHECK(updateRes->status == 200);
     auto updated = nlohmann::json::parse(updateRes->body);
@@ -113,11 +107,14 @@ TEST_CASE("Server: import JSON")
     std::thread serverThread([&server]() { server.start(18083); });
     waitForServer(18083);
 
-    httplib::Client cli("localhost", 18083);
+    httplib::Client cli("127.0.0.1", 18083);
 
-    nlohmann::json tasksArray = nlohmann::json::array({
-        {{"id", 100}, {"name", "Imported"}, {"priority", 5}, {"status", false}, {"deadline", "2026-12-10"}, {"tags", nlohmann::json::array({"imported"})}}
-    });
+    nlohmann::json tasksArray = nlohmann::json::array({{{"id", 100},
+                                                        {"name", "Imported"},
+                                                        {"priority", 5},
+                                                        {"status", false},
+                                                        {"deadline", "2026-12-10"},
+                                                        {"tags", nlohmann::json::array({"imported"})}}});
     nlohmann::json requestBody = {{"format", "json"}, {"content", tasksArray.dump()}};
     std::string body = requestBody.dump();
 
@@ -146,9 +143,10 @@ TEST_CASE("Server: import CSV")
     std::thread serverThread([&server]() { server.start(18084); });
     waitForServer(18084);
 
-    httplib::Client cli("localhost", 18084);
+    httplib::Client cli("127.0.0.1", 18084);
 
-    std::string csvContent = "id,name,priority,status,deadline,tags\n200,\"CSV Task\",9,false,2026-12-25,backend;urgent";
+    std::string csvContent =
+        "id,name,priority,status,deadline,tags\n200,\"CSV Task\",9,false,2026-12-25,backend;urgent";
     nlohmann::json requestBody = {{"format", "csv"}, {"content", csvContent}};
     std::string body = requestBody.dump();
 
@@ -178,7 +176,7 @@ TEST_CASE("Server: stats endpoint")
     std::thread serverThread([&server]() { server.start(18085); });
     waitForServer(18085);
 
-    httplib::Client cli("localhost", 18085);
+    httplib::Client cli("127.0.0.1", 18085);
 
     // Empty stats
     auto statsRes = cli.Get("/api/stats");
@@ -189,7 +187,8 @@ TEST_CASE("Server: stats endpoint")
 
     // Add task and check stats
     cli.Post("/api/tasks", R"({"name":"Task 1","priority":5,"deadline":"2026-12-10"})", "application/json");
-    cli.Post("/api/tasks", R"({"name":"Task 2","priority":8,"deadline":"2026-12-15","status":true})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Task 2","priority":8,"deadline":"2026-12-15","status":true})",
+             "application/json");
 
     auto statsRes2 = cli.Get("/api/stats");
     auto stats2 = nlohmann::json::parse(statsRes2->body);
@@ -212,7 +211,7 @@ TEST_CASE("Server: recommended order")
     std::thread serverThread([&server]() { server.start(18086); });
     waitForServer(18086);
 
-    httplib::Client cli("localhost", 18086);
+    httplib::Client cli("127.0.0.1", 18086);
 
     // Add tasks
     cli.Post("/api/tasks", R"({"name":"Low priority","priority":1,"deadline":"2026-12-10"})", "application/json");
@@ -242,7 +241,7 @@ TEST_CASE("Server: sorting endpoint")
     std::thread serverThread([&server]() { server.start(18087); });
     waitForServer(18087);
 
-    httplib::Client cli("localhost", 18087);
+    httplib::Client cli("127.0.0.1", 18087);
 
     // Add tasks with different priorities
     cli.Post("/api/tasks", R"({"name":"Task A","priority":3,"deadline":"2026-12-10"})", "application/json");
@@ -290,7 +289,7 @@ TEST_CASE("Server: linear search endpoint")
     std::thread serverThread([&server]() { server.start(18088); });
     waitForServer(18088);
 
-    httplib::Client cli("localhost", 18088);
+    httplib::Client cli("127.0.0.1", 18088);
 
     cli.Post("/api/tasks", R"({"name":"Write report","priority":5,"deadline":"2026-12-10"})", "application/json");
     cli.Post("/api/tasks", R"({"name":"Fix bug","priority":8,"deadline":"2026-12-15"})", "application/json");
@@ -330,12 +329,15 @@ TEST_CASE("Server: binary search endpoint")
     std::thread serverThread([&server]() { server.start(18089); });
     waitForServer(18089);
 
-    httplib::Client cli("localhost", 18089);
+    httplib::Client cli("127.0.0.1", 18089);
 
     // Add tasks (server assigns IDs automatically)
-    auto create1 = cli.Post("/api/tasks", R"({"name":"Task 10","priority":5,"deadline":"2026-12-10"})", "application/json");
-    auto create2 = cli.Post("/api/tasks", R"({"name":"Task 20","priority":8,"deadline":"2026-12-15"})", "application/json");
-    auto create3 = cli.Post("/api/tasks", R"({"name":"Task 30","priority":10,"deadline":"2026-12-20"})", "application/json");
+    auto create1 =
+        cli.Post("/api/tasks", R"({"name":"Task 10","priority":5,"deadline":"2026-12-10"})", "application/json");
+    auto create2 =
+        cli.Post("/api/tasks", R"({"name":"Task 20","priority":8,"deadline":"2026-12-15"})", "application/json");
+    auto create3 =
+        cli.Post("/api/tasks", R"({"name":"Task 30","priority":10,"deadline":"2026-12-20"})", "application/json");
 
     nlohmann::json t1 = nlohmann::json::parse(create1->body);
     nlohmann::json t2 = nlohmann::json::parse(create2->body);
@@ -343,6 +345,8 @@ TEST_CASE("Server: binary search endpoint")
     int id1 = t1["id"];
     int id2 = t2["id"];
     int id3 = t3["id"];
+    CHECK(id1 > 0);
+    CHECK(id3 > 0);
 
     // Binary search existing ID
     auto res = cli.Get("/api/tasks/by-id?id=" + std::to_string(id2));
@@ -362,6 +366,11 @@ TEST_CASE("Server: binary search endpoint")
     CHECK(res != nullptr);
     CHECK(res->status == 400);
 
+    // Non-numeric id parameter
+    res = cli.Get("/api/tasks/by-id?id=abc");
+    CHECK(res != nullptr);
+    CHECK(res->status == 400);
+
     server.stop();
     serverThread.join();
 }
@@ -375,11 +384,17 @@ TEST_CASE("Server: filter endpoint")
     std::thread serverThread([&server]() { server.start(18090); });
     waitForServer(18090);
 
-    httplib::Client cli("localhost", 18090);
+    httplib::Client cli("127.0.0.1", 18090);
 
-    cli.Post("/api/tasks", R"({"name":"Task A","priority":9,"deadline":"2026-12-05","status":false,"tags":["backend"]})", "application/json");
-    cli.Post("/api/tasks", R"({"name":"Task B","priority":3,"deadline":"2026-12-15","status":true,"tags":["frontend"]})", "application/json");
-    cli.Post("/api/tasks", R"({"name":"Task C","priority":6,"deadline":"2026-12-25","status":false,"tags":["backend","tests"]})", "application/json");
+    cli.Post("/api/tasks",
+             R"({"name":"Task A","priority":9,"deadline":"2026-12-05","status":false,"tags":["backend"]})",
+             "application/json");
+    cli.Post("/api/tasks",
+             R"({"name":"Task B","priority":3,"deadline":"2026-12-15","status":true,"tags":["frontend"]})",
+             "application/json");
+    cli.Post("/api/tasks",
+             R"({"name":"Task C","priority":6,"deadline":"2026-12-25","status":false,"tags":["backend","tests"]})",
+             "application/json");
 
     // Filter by status
     auto res = cli.Get("/api/tasks/filter?status=true");
@@ -432,7 +447,7 @@ TEST_CASE("Server: top-n endpoint")
     std::thread serverThread([&server]() { server.start(18091); });
     waitForServer(18091);
 
-    httplib::Client cli("localhost", 18091);
+    httplib::Client cli("127.0.0.1", 18091);
 
     cli.Post("/api/tasks", R"({"name":"Low","priority":1,"deadline":"2026-12-10"})", "application/json");
     cli.Post("/api/tasks", R"({"name":"High","priority":10,"deadline":"2026-12-20"})", "application/json");
@@ -482,7 +497,7 @@ TEST_CASE("Server: export endpoint")
     std::thread serverThread([&server]() { server.start(18092); });
     waitForServer(18092);
 
-    httplib::Client cli("localhost", 18092);
+    httplib::Client cli("127.0.0.1", 18092);
 
     cli.Post("/api/tasks", R"({"name":"Export Test","priority":7,"deadline":"2026-12-10"})", "application/json");
 
@@ -520,12 +535,15 @@ TEST_CASE("Server: dependencies CRUD")
     std::thread serverThread([&server]() { server.start(18093); });
     waitForServer(18093);
 
-    httplib::Client cli("localhost", 18093);
+    httplib::Client cli("127.0.0.1", 18093);
 
     // Create tasks
-    auto create1 = cli.Post("/api/tasks", R"({"name":"Task 1","priority":5,"deadline":"2026-12-10"})", "application/json");
-    auto create2 = cli.Post("/api/tasks", R"({"name":"Task 2","priority":8,"deadline":"2026-12-15"})", "application/json");
-    auto create3 = cli.Post("/api/tasks", R"({"name":"Task 3","priority":3,"deadline":"2026-12-20"})", "application/json");
+    auto create1 =
+        cli.Post("/api/tasks", R"({"name":"Task 1","priority":5,"deadline":"2026-12-10"})", "application/json");
+    auto create2 =
+        cli.Post("/api/tasks", R"({"name":"Task 2","priority":8,"deadline":"2026-12-15"})", "application/json");
+    auto create3 =
+        cli.Post("/api/tasks", R"({"name":"Task 3","priority":3,"deadline":"2026-12-20"})", "application/json");
 
     nlohmann::json t1 = nlohmann::json::parse(create1->body);
     nlohmann::json t2 = nlohmann::json::parse(create2->body);
@@ -593,12 +611,15 @@ TEST_CASE("Server: cycle detection and rollback")
     std::thread serverThread([&server]() { server.start(18094); });
     waitForServer(18094);
 
-    httplib::Client cli("localhost", 18094);
+    httplib::Client cli("127.0.0.1", 18094);
 
     // Create tasks
-    auto create1 = cli.Post("/api/tasks", R"({"name":"Task 1","priority":5,"deadline":"2026-12-10"})", "application/json");
-    auto create2 = cli.Post("/api/tasks", R"({"name":"Task 2","priority":8,"deadline":"2026-12-15"})", "application/json");
-    auto create3 = cli.Post("/api/tasks", R"({"name":"Task 3","priority":3,"deadline":"2026-12-20"})", "application/json");
+    auto create1 =
+        cli.Post("/api/tasks", R"({"name":"Task 1","priority":5,"deadline":"2026-12-10"})", "application/json");
+    auto create2 =
+        cli.Post("/api/tasks", R"({"name":"Task 2","priority":8,"deadline":"2026-12-15"})", "application/json");
+    auto create3 =
+        cli.Post("/api/tasks", R"({"name":"Task 3","priority":3,"deadline":"2026-12-20"})", "application/json");
 
     nlohmann::json t1 = nlohmann::json::parse(create1->body);
     nlohmann::json t2 = nlohmann::json::parse(create2->body);
@@ -655,9 +676,9 @@ TEST_CASE("Server: benchmarks endpoint")
     std::thread serverThread([&server]() { server.start(18095); });
     waitForServer(18095);
 
-    httplib::Client cli("localhost", 18095);
-    cli.set_connection_timeout(0, 30000); // 30 second timeout for benchmarks
-    cli.set_read_timeout(30000, 0);
+    httplib::Client cli("127.0.0.1", 18095);
+    cli.set_connection_timeout(30, 0);
+    cli.set_read_timeout(60, 0);
 
     auto res = cli.Get("/api/benchmarks");
     CHECK(res != nullptr);
