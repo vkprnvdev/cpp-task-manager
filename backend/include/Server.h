@@ -4,6 +4,7 @@
 #include "TaskManager.h"
 #include <httplib.h>
 #include <memory>
+#include <mutex>
 
 class Server
 {
@@ -11,6 +12,7 @@ class Server
     TaskManager &taskManager;
     DependencyGraph &graph;
     std::unique_ptr<httplib::Server> svr;
+    std::mutex mutex_;
 
   public:
     Server(TaskManager &tm, DependencyGraph &dg);

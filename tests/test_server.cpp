@@ -219,7 +219,7 @@ TEST_CASE("Server: recommended order")
     cli.Post("/api/tasks", R"({"name":"High priority","priority":10,"deadline":"2026-12-20"})", "application/json");
     cli.Post("/api/tasks", R"({"name":"Medium priority","priority":5,"deadline":"2026-12-15"})", "application/json");
 
-    auto recRes = cli.Get("/api/tasks/recommended");
+    auto recRes = cli.Get("/api/recommendations");
     CHECK(recRes != nullptr);
     CHECK(recRes->status == 200);
     auto order = nlohmann::json::parse(recRes->body);
@@ -228,6 +228,487 @@ TEST_CASE("Server: recommended order")
     CHECK(order[0]["priority"] == 10);
     CHECK(order[1]["priority"] == 5);
     CHECK(order[2]["priority"] == 1);
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: sorting endpoint")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18087); });
+    waitForServer(18087);
+
+    httplib::Client cli("localhost", 18087);
+
+    // Add tasks with different priorities
+    cli.Post("/api/tasks", R"({"name":"Task A","priority":3,"deadline":"2026-12-10"})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Task B","priority":9,"deadline":"2026-12-15"})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Task C","priority":5,"deadline":"2026-12-20"})", "application/json");
+
+    // Test sorting by priority asc
+    auto res = cli.Get("/api/tasks/sorted?method=quick&field=priority&direction=asc");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    auto tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 3);
+    CHECK(tasks[0]["priority"] == 3);
+    CHECK(tasks[1]["priority"] == 5);
+    CHECK(tasks[2]["priority"] == 9);
+
+    // Test sorting by priority desc
+    res = cli.Get("/api/tasks/sorted?method=merge&field=priority&direction=desc");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks[0]["priority"] == 9);
+    CHECK(tasks[1]["priority"] == 5);
+    CHECK(tasks[2]["priority"] == 3);
+
+    // Test insertion sort
+    res = cli.Get("/api/tasks/sorted?method=insertion&field=priority&direction=asc");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks[0]["priority"] == 3);
+    CHECK(tasks[1]["priority"] == 5);
+    CHECK(tasks[2]["priority"] == 9);
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: linear search endpoint")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18088); });
+    waitForServer(18088);
+
+    httplib::Client cli("localhost", 18088);
+
+    cli.Post("/api/tasks", R"({"name":"Write report","priority":5,"deadline":"2026-12-10"})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Fix bug","priority":8,"deadline":"2026-12-15"})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Deploy server","priority":10,"deadline":"2026-12-20"})", "application/json");
+
+    // Search by word
+    auto res = cli.Get("/api/tasks/search?q=report");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    auto tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 1);
+    CHECK(tasks[0]["name"] == "Write report");
+
+    // Search partial
+    res = cli.Get("/api/tasks/search?q=server");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 1);
+    CHECK(tasks[0]["name"] == "Deploy server");
+
+    // Empty query should return error
+    res = cli.Get("/api/tasks/search?q=");
+    CHECK(res != nullptr);
+    CHECK(res->status == 400);
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: binary search endpoint")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18089); });
+    waitForServer(18089);
+
+    httplib::Client cli("localhost", 18089);
+
+    // Add tasks (server assigns IDs automatically)
+    auto create1 = cli.Post("/api/tasks", R"({"name":"Task 10","priority":5,"deadline":"2026-12-10"})", "application/json");
+    auto create2 = cli.Post("/api/tasks", R"({"name":"Task 20","priority":8,"deadline":"2026-12-15"})", "application/json");
+    auto create3 = cli.Post("/api/tasks", R"({"name":"Task 30","priority":10,"deadline":"2026-12-20"})", "application/json");
+
+    nlohmann::json t1 = nlohmann::json::parse(create1->body);
+    nlohmann::json t2 = nlohmann::json::parse(create2->body);
+    nlohmann::json t3 = nlohmann::json::parse(create3->body);
+    int id1 = t1["id"];
+    int id2 = t2["id"];
+    int id3 = t3["id"];
+
+    // Binary search existing ID
+    auto res = cli.Get("/api/tasks/by-id?id=" + std::to_string(id2));
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    auto task = nlohmann::json::parse(res->body);
+    CHECK(task["id"] == id2);
+    CHECK(task["name"] == "Task 20");
+
+    // Binary search non-existing ID
+    res = cli.Get("/api/tasks/by-id?id=999");
+    CHECK(res != nullptr);
+    CHECK(res->status == 404);
+
+    // Missing id parameter
+    res = cli.Get("/api/tasks/by-id");
+    CHECK(res != nullptr);
+    CHECK(res->status == 400);
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: filter endpoint")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18090); });
+    waitForServer(18090);
+
+    httplib::Client cli("localhost", 18090);
+
+    cli.Post("/api/tasks", R"({"name":"Task A","priority":9,"deadline":"2026-12-05","status":false,"tags":["backend"]})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Task B","priority":3,"deadline":"2026-12-15","status":true,"tags":["frontend"]})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Task C","priority":6,"deadline":"2026-12-25","status":false,"tags":["backend","tests"]})", "application/json");
+
+    // Filter by status
+    auto res = cli.Get("/api/tasks/filter?status=true");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    auto tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 1);
+    CHECK(tasks[0]["name"] == "Task B");
+
+    // Filter by priority range
+    res = cli.Get("/api/tasks/filter?minPriority=5&maxPriority=8");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 1);
+    CHECK(tasks[0]["name"] == "Task C");
+
+    // Filter by deadline range
+    res = cli.Get("/api/tasks/filter?deadlineFrom=2026-12-01&deadlineTo=2026-12-20");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 2);
+
+    // Filter by tag
+    res = cli.Get("/api/tasks/filter?tag=backend");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 2);
+
+    // Combined filter
+    res = cli.Get("/api/tasks/filter?status=false&minPriority=7&tag=backend");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 1);
+    CHECK(tasks[0]["name"] == "Task A");
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: top-n endpoint")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18091); });
+    waitForServer(18091);
+
+    httplib::Client cli("localhost", 18091);
+
+    cli.Post("/api/tasks", R"({"name":"Low","priority":1,"deadline":"2026-12-10"})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"High","priority":10,"deadline":"2026-12-20"})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Medium","priority":5,"deadline":"2026-12-15"})", "application/json");
+    cli.Post("/api/tasks", R"({"name":"Also High","priority":10,"deadline":"2026-12-05"})", "application/json");
+
+    // Top-N by sort (default)
+    auto res = cli.Get("/api/tasks/top-n?n=2");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    auto tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 2);
+    CHECK(tasks[0]["priority"] == 10);
+    CHECK(tasks[1]["priority"] == 10);
+
+    // Top-N by BST
+    res = cli.Get("/api/tasks/top-n?n=2&method=bst");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 2);
+    CHECK(tasks[0]["priority"] == 10);
+    CHECK(tasks[1]["priority"] == 10);
+
+    // n larger than total
+    res = cli.Get("/api/tasks/top-n?n=10");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 4);
+
+    // Missing n parameter
+    res = cli.Get("/api/tasks/top-n");
+    CHECK(res != nullptr);
+    CHECK(res->status == 400);
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: export endpoint")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18092); });
+    waitForServer(18092);
+
+    httplib::Client cli("localhost", 18092);
+
+    cli.Post("/api/tasks", R"({"name":"Export Test","priority":7,"deadline":"2026-12-10"})", "application/json");
+
+    // Export JSON
+    auto res = cli.Get("/api/tasks/export?format=json");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    auto tasks = nlohmann::json::parse(res->body);
+    CHECK(tasks.size() == 1);
+    CHECK(tasks[0]["name"] == "Export Test");
+
+    // Export CSV
+    res = cli.Get("/api/tasks/export?format=csv");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+    std::string csv = res->body;
+    CHECK(csv.find("Export Test") != std::string::npos);
+    CHECK(csv.find("7") != std::string::npos);
+
+    // Invalid format
+    res = cli.Get("/api/tasks/export?format=xml");
+    CHECK(res != nullptr);
+    CHECK(res->status == 400);
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: dependencies CRUD")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18093); });
+    waitForServer(18093);
+
+    httplib::Client cli("localhost", 18093);
+
+    // Create tasks
+    auto create1 = cli.Post("/api/tasks", R"({"name":"Task 1","priority":5,"deadline":"2026-12-10"})", "application/json");
+    auto create2 = cli.Post("/api/tasks", R"({"name":"Task 2","priority":8,"deadline":"2026-12-15"})", "application/json");
+    auto create3 = cli.Post("/api/tasks", R"({"name":"Task 3","priority":3,"deadline":"2026-12-20"})", "application/json");
+
+    nlohmann::json t1 = nlohmann::json::parse(create1->body);
+    nlohmann::json t2 = nlohmann::json::parse(create2->body);
+    nlohmann::json t3 = nlohmann::json::parse(create3->body);
+    int id1 = t1["id"];
+    int id2 = t2["id"];
+    int id3 = t3["id"];
+
+    // Add dependency: task2 depends on task1
+    nlohmann::json depBody = {{"taskId", id2}, {"dependsOnId", id1}};
+    auto addRes = cli.Post("/api/dependencies", depBody.dump(), "application/json");
+    CHECK(addRes != nullptr);
+    CHECK(addRes->status == 200);
+
+    // Get dependencies
+    auto getRes = cli.Get("/api/dependencies");
+    CHECK(getRes != nullptr);
+    CHECK(getRes->status == 200);
+    auto edges = nlohmann::json::parse(getRes->body);
+    CHECK(edges.size() == 1);
+    CHECK(edges[0]["taskId"] == id2);
+    CHECK(edges[0]["dependsOnId"] == id1);
+
+    // Add another dependency: task3 depends on task2
+    depBody = {{"taskId", id3}, {"dependsOnId", id2}};
+    addRes = cli.Post("/api/dependencies", depBody.dump(), "application/json");
+    CHECK(addRes != nullptr);
+    CHECK(addRes->status == 200);
+
+    getRes = cli.Get("/api/dependencies");
+    edges = nlohmann::json::parse(getRes->body);
+    CHECK(edges.size() == 2);
+
+    // Try to add duplicate dependency
+    depBody = {{"taskId", id2}, {"dependsOnId", id1}};
+    addRes = cli.Post("/api/dependencies", depBody.dump(), "application/json");
+    CHECK(addRes != nullptr);
+    CHECK(addRes->status == 400);
+
+    // Try to add self-dependency
+    depBody = {{"taskId", id1}, {"dependsOnId", id1}};
+    addRes = cli.Post("/api/dependencies", depBody.dump(), "application/json");
+    CHECK(addRes != nullptr);
+    CHECK(addRes->status == 400);
+
+    // Delete dependency
+    auto delRes = cli.Delete("/api/dependencies?taskId=" + std::to_string(id3) + "&dependsOnId=" + std::to_string(id2));
+    CHECK(delRes != nullptr);
+    CHECK(delRes->status == 200);
+
+    getRes = cli.Get("/api/dependencies");
+    edges = nlohmann::json::parse(getRes->body);
+    CHECK(edges.size() == 1);
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: cycle detection and rollback")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18094); });
+    waitForServer(18094);
+
+    httplib::Client cli("localhost", 18094);
+
+    // Create tasks
+    auto create1 = cli.Post("/api/tasks", R"({"name":"Task 1","priority":5,"deadline":"2026-12-10"})", "application/json");
+    auto create2 = cli.Post("/api/tasks", R"({"name":"Task 2","priority":8,"deadline":"2026-12-15"})", "application/json");
+    auto create3 = cli.Post("/api/tasks", R"({"name":"Task 3","priority":3,"deadline":"2026-12-20"})", "application/json");
+
+    nlohmann::json t1 = nlohmann::json::parse(create1->body);
+    nlohmann::json t2 = nlohmann::json::parse(create2->body);
+    nlohmann::json t3 = nlohmann::json::parse(create3->body);
+    int id1 = t1["id"];
+    int id2 = t2["id"];
+    int id3 = t3["id"];
+
+    // Add dependency: task2 depends on task1
+    nlohmann::json depBody = {{"taskId", id2}, {"dependsOnId", id1}};
+    auto addRes = cli.Post("/api/dependencies", depBody.dump(), "application/json");
+    CHECK(addRes != nullptr);
+    CHECK(addRes->status == 200);
+
+    // Add dependency: task3 depends on task2
+    depBody = {{"taskId", id3}, {"dependsOnId", id2}};
+    addRes = cli.Post("/api/dependencies", depBody.dump(), "application/json");
+    CHECK(addRes != nullptr);
+    CHECK(addRes->status == 200);
+
+    // Try to create cycle: task1 depends on task3 (would create 1->2->3->1)
+    depBody = {{"taskId", id1}, {"dependsOnId", id3}};
+    addRes = cli.Post("/api/dependencies", depBody.dump(), "application/json");
+    CHECK(addRes != nullptr);
+    CHECK(addRes->status == 400);
+    auto err = nlohmann::json::parse(addRes->body);
+    CHECK(err["error"] == "Cannot add dependency: cycle detected");
+
+    // Verify cycle edge was NOT added (graph should still have only 2 edges)
+    auto getRes = cli.Get("/api/dependencies");
+    auto edges = nlohmann::json::parse(getRes->body);
+    CHECK(edges.size() == 2);
+
+    // Recommendations should still work
+    auto recRes = cli.Get("/api/recommendations");
+    CHECK(recRes != nullptr);
+    CHECK(recRes->status == 200);
+    auto order = nlohmann::json::parse(recRes->body);
+    CHECK(order.size() == 3);
+    CHECK(order[0]["id"] == id1); // task1 first (no deps)
+    CHECK(order[1]["id"] == id2); // task2 depends on task1
+    CHECK(order[2]["id"] == id3); // task3 depends on task2
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: benchmarks endpoint")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18095); });
+    waitForServer(18095);
+
+    httplib::Client cli("localhost", 18095);
+    cli.set_connection_timeout(0, 30000); // 30 second timeout for benchmarks
+    cli.set_read_timeout(30000, 0);
+
+    auto res = cli.Get("/api/benchmarks");
+    CHECK(res != nullptr);
+    CHECK(res->status == 200);
+
+    auto data = nlohmann::json::parse(res->body);
+    CHECK(data.contains("meta"));
+    CHECK(data.contains("sizes"));
+    CHECK(data.contains("results"));
+    CHECK(data.contains("complexity"));
+
+    CHECK(data["meta"]["unit"] == "us");
+    CHECK(data["meta"]["topN"] == 10);
+    CHECK(data["meta"]["seed"] == 42);
+    CHECK(data["meta"]["sortField"] == "priority");
+    CHECK(data["meta"]["insertionSortMaxSize"] == 5000);
+    CHECK(data["meta"]["searchIterations"]["linear"] == 5);
+    CHECK(data["meta"]["searchIterations"]["binary"] == 1000);
+
+    CHECK(data["sizes"].size() == 6);
+    CHECK(data["results"].size() == 6);
+
+    for (const auto &result : data["results"])
+    {
+        CHECK(result.contains("size"));
+        CHECK(result.contains("sorting"));
+        CHECK(result.contains("searching"));
+        CHECK(result.contains("topN"));
+
+        CHECK(result["sorting"].contains("quickSort"));
+        CHECK(result["sorting"].contains("mergeSort"));
+        CHECK(result["sorting"].contains("insertionSort"));
+        CHECK(result["searching"].contains("linearSearch"));
+        CHECK(result["searching"].contains("binarySearch"));
+        CHECK(result["topN"].contains("bySort"));
+        CHECK(result["topN"].contains("byBST"));
+    }
+
+    // insertionSort should be null for size > 5000
+    for (const auto &result : data["results"])
+    {
+        int size = result["size"].get<int>();
+        if (size <= 5000)
+        {
+            CHECK(result["sorting"]["insertionSort"].is_number());
+        }
+        else
+        {
+            CHECK(result["sorting"]["insertionSort"].is_null());
+        }
+    }
 
     server.stop();
     serverThread.join();

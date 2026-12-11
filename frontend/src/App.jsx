@@ -1,11 +1,26 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { AlgorithmsPage, BenchmarkReportPage as BenchmarksPage, DependenciesPage } from './AdvancedPages.jsx'
 import './index.css'
 
 const API_BASE = '/api'
 
+async function getApiError(response, fallback = 'Ошибка запроса') {
+  const payload = await response.json().catch(() => null)
+  return payload?.error || (fallback + ' (HTTP ' + response.status + ')')
+}
+
+async function requestJson(path, options) {
+  const response = await fetch(API_BASE + path, options)
+  if (!response.ok) throw new Error(await getApiError(response))
+  if (response.status === 204) return null
+  return response.json()
+}
+
 function App() {
   const [activePage, setActivePage] = useState('tasks')
   const [toasts, setToasts] = useState([])
+  const mainRef = useRef(null)
+  const hasMountedPage = useRef(false)
 
   const showToast = useCallback((message, type = 'info') => {
     const id = Date.now()
@@ -13,46 +28,75 @@ function App() {
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 4000)
   }, [])
 
+  useEffect(() => {
+    if (!hasMountedPage.current) {
+      hasMountedPage.current = true
+      return
+    }
+    mainRef.current?.focus()
+  }, [activePage])
+
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="bg-brand-bg-elevated border-b border-brand-border px-8 h-[64px] flex items-center justify-between sticky top-0 z-[100] shadow-card">
+    <div className="app-shell">
+      <a className="skip-link" href="#main-content">Перейти к содержимому</a>
+      <header className="app-header">
         <h1 className="text-xl font-semibold text-brand-fg tracking-tight">Task Manager</h1>
-        <nav className="flex gap-2">
+        <nav className="app-nav" aria-label="Основная навигация">
           <button
             className={`btn ${activePage === 'tasks' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActivePage('tasks')}
+            aria-pressed={activePage === 'tasks'}
           >
             Задачи
           </button>
           <button
             className={`btn ${activePage === 'stats' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActivePage('stats')}
+            aria-pressed={activePage === 'stats'}
           >
             Статистика
           </button>
           <button
             className={`btn ${activePage === 'recommended' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActivePage('recommended')}
+            aria-pressed={activePage === 'recommended'}
           >
             Рекомендации
           </button>
           <button
             className={`btn ${activePage === 'benchmarks' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActivePage('benchmarks')}
+            aria-pressed={activePage === 'benchmarks'}
           >
             Бенчмарки
+          </button>
+          <button
+            className={`btn ${activePage === 'algorithms' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setActivePage('algorithms')}
+            aria-pressed={activePage === 'algorithms'}
+          >
+            Алгоритмы
+          </button>
+          <button
+            className={`btn ${activePage === 'dependencies' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setActivePage('dependencies')}
+            aria-pressed={activePage === 'dependencies'}
+          >
+            Зависимости
           </button>
         </nav>
       </header>
 
-      <main className="flex-1 px-8 py-8 max-w-[1400px] w-full mx-auto flex flex-col gap-6">
+      <main className="app-main" id="main-content" ref={mainRef} tabIndex={-1}>
         {activePage === 'tasks' && <TasksPage showToast={showToast} />}
+        {activePage === 'algorithms' && <AlgorithmsPage />}
+        {activePage === 'dependencies' && <DependenciesPage />}
         {activePage === 'stats' && <StatsPage />}
         {activePage === 'recommended' && <RecommendedPage />}
         {activePage === 'benchmarks' && <BenchmarksPage />}
       </main>
 
-      <div className="toast-container">
+      <div className="toast-container" aria-live="polite" aria-relevant="additions">
         {toasts.map(toast => (
           <div key={toast.id} className={`toast ${toast.type}`}>
             <span>{toast.message}</span>
@@ -65,6 +109,7 @@ function App() {
 
 // ==================== Tasks Page ====================
 function TasksPage({ showToast }) {
+  const importFileRef = useRef(null)
   const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
@@ -80,18 +125,23 @@ function TasksPage({ showToast }) {
 
   const fetchTasks = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/tasks`)
-      if (!res.ok) throw new Error('Failed to fetch tasks')
-      const data = await res.json()
+      const data = await requestJson('/tasks')
       setTasks(data)
     } catch (err) {
-      showToast('Ошибка загрузки задач', 'error')
+      showToast(err.message || 'Ошибка загрузки задач', 'error')
     } finally {
       setLoading(false)
     }
   }, [showToast])
 
-  useEffect(() => { fetchTasks() }, [fetchTasks])
+  useEffect(() => {
+    let active = true
+    requestJson('/tasks')
+      .then(data => { if (active) setTasks(data) })
+      .catch(error => { if (active) showToast(error.message || 'Ошибка загрузки задач', 'error') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [showToast])
 
   const openCreateModal = () => {
     setEditingTask(null)
@@ -174,21 +224,22 @@ function TasksPage({ showToast }) {
   const handleImport = async (e) => {
     const file = e.target.files[0]
     if (!file) return
-    const text = await file.text()
-    const isJson = file.name.endsWith('.json')
     try {
-      const res = await fetch(`${API_BASE}/tasks/import`, {
+      const text = await file.text()
+      const isJson = file.name.toLowerCase().endsWith('.json')
+      const res = await fetch(API_BASE + '/tasks/import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ format: isJson ? 'json' : 'csv', content: text })
       })
-      if (!res.ok) throw new Error('Ошибка импорта')
+      if (!res.ok) throw new Error(await getApiError(res, 'Ошибка импорта'))
       showToast(`${isJson ? 'JSON' : 'CSV'} импортирован`, 'success')
       fetchTasks()
     } catch (err) {
-      showToast(err.message, 'error')
+      showToast(err.message || 'Ошибка импорта', 'error')
+    } finally {
+      e.target.value = ''
     }
-    e.target.value = ''
   }
 
   if (loading) return <div className="loading"><div className="spinner"></div>Загрузка...</div>
@@ -207,9 +258,9 @@ function TasksPage({ showToast }) {
             onChange={handleImport}
             className="hidden"
             id="import-file"
-            ref={el => el && (window.importFileRef = el)}
+            ref={importFileRef}
           />
-          <button className="btn btn-secondary" onClick={() => window.importFileRef?.click()}>
+          <button type="button" className="btn btn-secondary" aria-label="Импортировать файл JSON или CSV" onClick={() => importFileRef.current?.click()}>
             Импорт
           </button>
           <button className="btn btn-primary" onClick={openCreateModal}>
@@ -266,17 +317,27 @@ function TasksPage({ showToast }) {
                   <td>
                     <div className="flex gap-1">
                       <button
+                        type="button"
                         className="btn btn-ghost"
                         onClick={() => handleToggleStatus(task)}
                         title={task.status ? 'Отметить активной' : 'Отметить выполненной'}
+                        aria-label={task.status ? 'Отметить активной' : 'Отметить выполненной'}
                       >
-                        {task.status ? '↩' : '✓'}
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                          {task.status
+                            ? <path d="M4 4v6h6M5.5 14a7 7 0 1 0 1.2-6.7L4 10" />
+                            : <path d="m5 12 4.2 4.2L19 6.5" />}
+                        </svg>
                       </button>
-                      <button className="btn btn-ghost" onClick={() => openEditModal(task)} title="Редактировать">
-                        ✎
+                      <button type="button" className="btn btn-ghost" onClick={() => openEditModal(task)} title="Редактировать" aria-label="Редактировать задачу">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                          <path d="m14 5 5 5M4 20l4.3-1 10.9-10.9a2.1 2.1 0 0 0-3-3L5.3 16 4 20Z" />
+                        </svg>
                       </button>
-                      <button className="btn btn-ghost btn-danger" onClick={() => handleDelete(task.id)} title="Удалить">
-                        🗑
+                      <button type="button" className="btn btn-ghost btn-danger" onClick={() => handleDelete(task.id)} title="Удалить" aria-label="Удалить задачу">
+                        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                          <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 3v6m4-6v6" />
+                        </svg>
                       </button>
                     </div>
                   </td>
@@ -292,12 +353,13 @@ function TasksPage({ showToast }) {
           <div className="modal" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">{editingTask ? 'Редактировать задачу' : 'Новая задача'}</h3>
-              <button className="modal-close" onClick={() => setModalOpen(false)}>✕</button>
+            <button type="button" className="modal-close" onClick={() => setModalOpen(false)} aria-label="Закрыть окно">✕</button>
             </div>
             <form onSubmit={handleSubmit} className="modal-body space-y-5">
               <div>
-                <label className="form-label">Название *</label>
+                <label className="form-label" htmlFor="task-name">Название *</label>
                 <input
+                  id="task-name"
                   type="text"
                   className="form-input mt-1.5 w-full"
                   value={formData.name}
@@ -309,24 +371,27 @@ function TasksPage({ showToast }) {
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="form-label">Приоритет (1-10)</label>
-                  <select className="form-select mt-1.5 w-full" value={formData.priority} onChange={e => setFormData(prev => ({ ...prev, priority: parseInt(e.target.value) }))}>
+                  <label className="form-label" htmlFor="task-priority">Приоритет (1-10)</label>
+                  <select id="task-priority" className="form-select mt-1.5 w-full" value={formData.priority} onChange={e => setFormData(prev => ({ ...prev, priority: parseInt(e.target.value) }))}>
                     {[10,9,8,7,6,5,4,3,2,1].map(p => <option key={p} value={p}>{p}</option>)}
                   </select>
                 </div>
                 <div>
-                  <label className="form-label">Дедлайн</label>
+                  <label className="form-label" htmlFor="task-deadline">Дедлайн</label>
                   <input
+                    id="task-deadline"
                     type="date"
                     className="form-input mt-1.5 w-full"
                     value={formData.deadline}
+                  required
                     onChange={e => setFormData(prev => ({ ...prev, deadline: e.target.value }))}
                   />
                 </div>
               </div>
               <div>
-                <label className="form-label">Теги (через запятую)</label>
+                <label className="form-label" htmlFor="task-tags">Теги (через запятую)</label>
                 <input
+                  id="task-tags"
                   type="text"
                   className="form-input mt-1.5 w-full"
                   value={formData.tags}
@@ -432,15 +497,16 @@ function StatsPage() {
 function RecommendedPage() {
   const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
 
   useEffect(() => {
-    fetch(`${API_BASE}/tasks/recommended`)
-      .then(res => res.json())
+    requestJson('/recommendations')
       .then(data => { setTasks(data); setLoading(false) })
-      .catch(() => setLoading(false))
+      .catch(requestError => { setError(requestError.message); setLoading(false) })
   }, [])
 
   if (loading) return <div className="loading"><div className="spinner"></div>Загрузка...</div>
+  if (error) return <div className="api-error" role="alert"><strong>Не удалось загрузить рекомендации</strong><span>{error}</span></div>
 
   return (
     <div className="flex flex-col gap-6">
@@ -504,96 +570,4 @@ function RecommendedPage() {
 }
 
 // ==================== Benchmarks Page ====================
-function BenchmarksPage() {
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    fetch(`${API_BASE}/benchmarks`)
-      .then(res => res.json())
-      .then(data => { setData(data); setLoading(false) })
-      .catch(() => setLoading(false))
-  }, [])
-
-  if (loading) return <div className="loading"><div className="spinner"></div>Запуск бенчмарков...</div>
-  if (!data?.results?.length) return <div className="error-message">Нет данных бенчмарков</div>
-
-  const metrics = [
-    { key: 'quickSort_priority_us', label: 'Quick Sort (приоритет)', color: 'text-accent' },
-    { key: 'mergeSort_priority_us', label: 'Merge Sort (приоритет)', color: 'text-success' },
-    { key: 'insertionSort_priority_us', label: 'Insertion Sort (приоритет)', color: 'text-warning' },
-    { key: 'linearSearch_us', label: 'Linear Search', color: 'text-danger' },
-    { key: 'binarySearch_us', label: 'Binary Search', color: 'text-purple-400' },
-    { key: 'topN_sort_us', label: 'Top-N (Sort)', color: 'text-cyan-400' },
-    { key: 'topN_bst_us', label: 'Top-N (BST)', color: 'text-orange-400' },
-  ]
-
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="page-header flex items-center justify-between flex-wrap gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold text-brand-fg tracking-tight">Бенчмарки производительности</h2>
-          <p className="text-brand-fg-muted">Время выполнения в микросекундах (мкс)</p>
-        </div>
-      </div>
-
-      <div className="card overflow-x-auto">
-        <table>
-          <thead>
-            <tr>
-              <th>Размер</th>
-              {metrics.map(m => <th key={m.key} className={m.color}>{m.label}</th>)}
-            </tr>
-          </thead>
-          <tbody>
-            {data.results.map((row, idx) => (
-              <tr key={idx} style={{ opacity: idx === data.results.length - 1 ? 0.7 : 1 }}>
-                <td className="font-bold tabular-nums text-accent">{row.size.toLocaleString()}</td>
-                {metrics.map(m => (
-                  <td key={m.key} className="tabular-nums font-mono">
-                    {row[m.key] != null ? row[m.key].toLocaleString() : '—'}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="card">
-        <div className="card-header">
-          <h3 className="card-title">График: Сортировки по приоритету</h3>
-        </div>
-        <div className="card-body" style={{ height: '300px', display: 'flex', alignItems: 'flex-end', gap: '1rem', paddingBottom: '2rem' }}>
-          {(() => {
-            const allVals = data.results.flatMap(r => [r.quickSort_priority_us, r.mergeSort_priority_us, r.insertionSort_priority_us].filter(v => v != null))
-            const maxVal = Math.max(...allVals, 1)
-            return data.results.map((row, idx) => {
-              const qH = Math.max((row.quickSort_priority_us || 0) / maxVal * 250, 4)
-              const mH = Math.max((row.mergeSort_priority_us || 0) / maxVal * 250, 4)
-              const iH = Math.max((row.insertionSort_priority_us || 0) / maxVal * 250, 4)
-              const label = row.size >= 1000 ? (row.size/1000)+'k' : row.size
-              return (
-                <div key={idx} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem', height: '100%' }}>
-                  <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', height: '100%', justifyContent: 'flex-end' }}>
-                    <div style={{ width: '18px', height: qH + 'px', background: 'var(--accent)', borderRadius: '2px 2px 0 0', title: 'Quick: ' + row.quickSort_priority_us }}></div>
-                    <div style={{ width: '18px', height: mH + 'px', background: 'var(--success)', borderRadius: '2px 2px 0 0', title: 'Merge: ' + row.mergeSort_priority_us, marginTop: '-2px' }}></div>
-                    <div style={{ width: '18px', height: iH + 'px', background: 'var(--warning)', borderRadius: '2px 2px 0 0', title: 'Insertion: ' + row.insertionSort_priority_us, marginTop: '-2px' }}></div>
-                  </div>
-                  <span style={{ fontSize: '0.7rem', color: 'var(--brand-fg-subtle)' }}>{label}</span>
-                </div>
-              )
-            })
-          })()}
-        </div>
-        <div style={{ display: 'flex', gap: '1.5rem', justifyContent: 'center', marginTop: '0.5rem', fontSize: '0.8rem' }}>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}><span style={{ width: '12px', height: '12px', background: 'var(--accent)', borderRadius: '2px' }}></span> Quick Sort</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}><span style={{ width: '12px', height: '12px', background: 'var(--success)', borderRadius: '2px' }}></span> Merge Sort</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '0.375rem' }}><span style={{ width: '12px', height: '12px', background: 'var(--warning)', borderRadius: '2px' }}></span> Insertion Sort</span>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 export default App
