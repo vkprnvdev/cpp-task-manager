@@ -2,38 +2,609 @@
 #include "Algorithms.h"
 #include "Benchmark.h"
 #include "Statistics.h"
+#include <chrono>
+#include <ctime>
 #include <httplib.h>
+#include <iomanip>
 #include <iostream>
+#include <mutex>
+#include <sstream>
+#include <string>
+#include <vector>
 
 Server::Server(TaskManager &tm, DependencyGraph &dg) : taskManager(tm), graph(dg)
 {
 }
 
+static std::string nowStr()
+{
+    auto now = std::chrono::system_clock::now();
+    auto in_time_t = std::chrono::system_clock::to_time_t(now);
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()) % 1000;
+
+#ifdef _WIN32
+    std::tm tm_buf;
+    localtime_s(&tm_buf, &in_time_t);
+#else
+    std::tm tm_buf;
+    localtime_r(&in_time_t, &tm_buf);
+#endif
+
+    std::stringstream ss;
+    ss << std::put_time(&tm_buf, "%Y-%m-%d %H:%M:%S");
+    ss << '.' << std::setfill('0') << std::setw(3) << ms.count();
+    return ss.str();
+}
+
+static void sortTasksById(std::vector<Task> &arr)
+{
+    for (std::size_t i = 1; i < arr.size(); ++i)
+    {
+        Task key = std::move(arr[i]);
+        std::size_t j = i;
+        while (j > 0 && key.id < arr[j - 1].id)
+        {
+            arr[j] = std::move(arr[j - 1]);
+            --j;
+        }
+        arr[j] = std::move(key);
+    }
+}
+
 void Server::start(int port)
 {
-    httplib::Server svr;
+    svr = std::make_unique<httplib::Server>();
 
-    svr.set_post_routing_handler([](const httplib::Request &, httplib::Response &res) {
+    svr->set_logger([](const httplib::Request &req, const httplib::Response &res) {
+        std::cout << "[" << nowStr() << "] " << req.method << " " << req.path << " -> " << res.status << std::endl;
+    });
+
+    svr->set_post_routing_handler([](const httplib::Request &, httplib::Response &res) {
         res.set_header("Access-Control-Allow-Origin", "*");
         res.set_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
         res.set_header("Access-Control-Allow-Headers", "Content-Type");
     });
 
-    svr.Options(".*", [](const httplib::Request &, httplib::Response &res) { res.status = 204; });
+    svr->Options(".*", [](const httplib::Request &, httplib::Response &res) { res.status = 204; });
 
-    svr.Get("/api/health", [](const httplib::Request &, httplib::Response &res) {
+    svr->Get("/api/health", [](const httplib::Request &, httplib::Response &res) {
         res.set_content(R"({"status":"ok"})", "application/json");
     });
 
-    svr.Get("/api/tasks", [this](const httplib::Request &, httplib::Response &res) {
+    // ==================== Tasks CRUD ====================
+    svr->Get("/api/tasks", [this](const httplib::Request &, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
         nlohmann::json j = taskManager.getAllTasks();
         res.set_content(j.dump(), "application/json");
     });
 
-    svr.Get("/api/benchmarks", [](const httplib::Request &, httplib::Response &res) {
+    svr->Post("/api/tasks", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            auto json = nlohmann::json::parse(req.body);
+            Task task;
+            task.name = json.value("name", "");
+            task.priority = json.value("priority", 1);
+            task.status = json.value("status", false);
+            task.deadline = json.value("deadline", "");
+            task.tags = json.value("tags", std::vector<std::string>{});
+
+            std::string errorMsg;
+            int assignedId = 0;
+            if (taskManager.addTask(task, errorMsg, &assignedId))
+            {
+                task.id = assignedId;
+                res.status = 201;
+                res.set_content(nlohmann::json(task).dump(), "application/json");
+            }
+            else
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", errorMsg}}).dump(), "application/json");
+            }
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    svr->Put("/api/tasks/(\\d+)", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            int id = std::stoi(req.matches[1]);
+            if (!taskManager.getTaskById(id))
+            {
+                res.status = 404;
+                res.set_content(nlohmann::json({{"error", "Task not found"}}).dump(), "application/json");
+                return;
+            }
+
+            auto json = nlohmann::json::parse(req.body);
+            Task updatedTask;
+            updatedTask.id = id;
+            updatedTask.name = json.value("name", "");
+            updatedTask.priority = json.value("priority", 1);
+            updatedTask.status = json.value("status", false);
+            updatedTask.deadline = json.value("deadline", "");
+            updatedTask.tags = json.value("tags", std::vector<std::string>{});
+
+            std::string errorMsg;
+            if (taskManager.updateTask(id, updatedTask, errorMsg))
+            {
+                const Task *saved = taskManager.getTaskById(id);
+                if (saved)
+                {
+                    res.set_content(nlohmann::json(*saved).dump(), "application/json");
+                }
+                else
+                {
+                    res.status = 404;
+                    res.set_content(nlohmann::json({{"error", "Task not found after update"}}).dump(),
+                                    "application/json");
+                }
+            }
+            else
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", errorMsg}}).dump(), "application/json");
+            }
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    svr->Delete("/api/tasks/(\\d+)", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            int id = std::stoi(req.matches[1]);
+            if (taskManager.removeTaskById(id))
+            {
+                graph.removeTask(id);
+                res.status = 204;
+            }
+            else
+            {
+                res.status = 404;
+                res.set_content(nlohmann::json({{"error", "Task not found"}}).dump(), "application/json");
+            }
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    // ==================== Import / Export ====================
+    svr->Post("/api/tasks/import", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            auto json = nlohmann::json::parse(req.body);
+            std::string format = json.value("format", "json");
+            std::string content = json.value("content", "");
+
+            std::string errorMsg;
+            bool success = false;
+
+            if (format == "csv")
+            {
+                success = taskManager.loadFromCSVString(content, errorMsg);
+            }
+            else if (format == "json")
+            {
+                success = taskManager.loadFromJSONString(content, errorMsg);
+            }
+            else
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Unknown format. Use 'csv' or 'json'"}}).dump(),
+                                "application/json");
+                return;
+            }
+
+            if (success)
+            {
+                graph.clear();
+                res.set_content(
+                    nlohmann::json({{"status", "ok"}, {"count", static_cast<int>(taskManager.getAllTasks().size())}})
+                        .dump(),
+                    "application/json");
+            }
+            else
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", errorMsg}}).dump(), "application/json");
+            }
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    svr->Get("/api/tasks/export", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::string format = req.get_param_value("format");
+        if (format != "csv" && format != "json")
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", "Unknown format. Use 'csv' or 'json'"}}).dump(),
+                            "application/json");
+            return;
+        }
+
+        if (format == "csv")
+        {
+            res.set_content(taskManager.exportToCSVString(), "text/csv");
+        }
+        else
+        {
+            res.set_content(taskManager.exportToJSONString(), "application/json");
+        }
+    });
+
+    // ==================== Sorting ====================
+    svr->Get("/api/tasks/sorted", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            std::string methodStr = req.get_param_value("method");
+            std::string fieldStr = req.get_param_value("field");
+            std::string directionStr = req.get_param_value("direction");
+
+            SortMethod method = SortMethod::QUICK;
+            if (methodStr == "merge")
+            {
+                method = SortMethod::MERGE;
+            }
+            else if (methodStr == "insertion")
+            {
+                method = SortMethod::INSERTION;
+            }
+
+            SortField field = SortField::PRIORITY;
+            if (fieldStr == "deadline")
+            {
+                field = SortField::DEADLINE;
+            }
+            else if (fieldStr == "name")
+            {
+                field = SortField::NAME;
+            }
+
+            bool ascending = true;
+            if (directionStr == "desc")
+            {
+                ascending = false;
+            }
+
+            std::vector<Task> tasks = taskManager.getAllTasks();
+            if (method == SortMethod::QUICK)
+            {
+                Algorithms::quickSort(tasks, field, ascending);
+            }
+            else if (method == SortMethod::MERGE)
+            {
+                Algorithms::mergeSort(tasks, field, ascending);
+            }
+            else
+            {
+                Algorithms::insertionSort(tasks, field, ascending);
+            }
+
+            res.set_content(nlohmann::json(tasks).dump(), "application/json");
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    // ==================== Linear Search ====================
+    svr->Get("/api/tasks/search", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        std::string query = req.get_param_value("q");
+        if (query.empty())
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", "Query parameter 'q' is required"}}).dump(), "application/json");
+            return;
+        }
+
+        std::vector<Task> tasks = taskManager.getAllTasks();
+        std::vector<Task> results = Algorithms::linearSearchByWord(tasks, query);
+        res.set_content(nlohmann::json(results).dump(), "application/json");
+    });
+
+    // ==================== Binary Search ====================
+    svr->Get("/api/tasks/by-id", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            std::string idStr = req.get_param_value("id");
+            if (idStr.empty())
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Query parameter 'id' is required"}}).dump(),
+                                "application/json");
+                return;
+            }
+
+            std::size_t pos = 0;
+            int id = std::stoi(idStr, &pos);
+            if (pos != idStr.size())
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Query parameter 'id' must be an integer"}}).dump(),
+                                "application/json");
+                return;
+            }
+
+            std::vector<Task> tasks = taskManager.getAllTasks();
+            sortTasksById(tasks);
+            int idx = Algorithms::binarySearchById(tasks, id);
+
+            if (idx >= 0)
+            {
+                res.set_content(nlohmann::json(tasks[static_cast<std::size_t>(idx)]).dump(), "application/json");
+            }
+            else
+            {
+                res.status = 404;
+                res.set_content(nlohmann::json({{"error", "Task not found"}}).dump(), "application/json");
+            }
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    // ==================== Filter ====================
+    svr->Get("/api/tasks/filter", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            TaskFilter filter;
+
+            std::string statusStr = req.get_param_value("status");
+            if (!statusStr.empty())
+            {
+                if (statusStr == "true")
+                {
+                    filter.status = true;
+                }
+                else if (statusStr == "false")
+                {
+                    filter.status = false;
+                }
+            }
+
+            std::string minPrioStr = req.get_param_value("minPriority");
+            if (!minPrioStr.empty())
+            {
+                filter.minPriority = std::stoi(minPrioStr);
+            }
+
+            std::string maxPrioStr = req.get_param_value("maxPriority");
+            if (!maxPrioStr.empty())
+            {
+                filter.maxPriority = std::stoi(maxPrioStr);
+            }
+
+            std::string deadlineFrom = req.get_param_value("deadlineFrom");
+            if (!deadlineFrom.empty())
+            {
+                filter.deadlineFrom = deadlineFrom;
+            }
+
+            std::string deadlineTo = req.get_param_value("deadlineTo");
+            if (!deadlineTo.empty())
+            {
+                filter.deadlineTo = deadlineTo;
+            }
+
+            std::string tag = req.get_param_value("tag");
+            if (!tag.empty())
+            {
+                filter.tag = tag;
+            }
+
+            std::vector<Task> tasks = taskManager.getAllTasks();
+            std::vector<Task> results = Algorithms::filterTasks(tasks, filter);
+            res.set_content(nlohmann::json(results).dump(), "application/json");
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    // ==================== Top-N ====================
+    svr->Get("/api/tasks/top-n", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            std::string nStr = req.get_param_value("n");
+            std::string methodStr = req.get_param_value("method");
+
+            if (nStr.empty())
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Query parameter 'n' is required"}}).dump(),
+                                "application/json");
+                return;
+            }
+
+            int n = std::stoi(nStr);
+            std::vector<Task> tasks = taskManager.getAllTasks();
+            std::vector<Task> results;
+
+            if (methodStr == "bst")
+            {
+                results = Algorithms::getTopNByBST(tasks, n);
+            }
+            else
+            {
+                results = Algorithms::getTopNBySort(tasks, n);
+            }
+
+            res.set_content(nlohmann::json(results).dump(), "application/json");
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    // ==================== Benchmarks ====================
+    svr->Get("/api/benchmarks", [](const httplib::Request &, httplib::Response &res) {
         res.set_content(Benchmark::runAllBenchmarks().dump(), "application/json");
     });
 
+    // ==================== Statistics ====================
+    svr->Get("/api/stats", [this](const httplib::Request &, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        res.set_content(Statistics::calculateStats(taskManager.getAllTasks()).dump(), "application/json");
+    });
+
+    // ==================== Dependency Graph ====================
+    svr->Get("/api/dependencies", [this](const httplib::Request &, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto &adj = graph.getAdjacencyList();
+        nlohmann::json edges = nlohmann::json::array();
+        for (const auto &entry : adj)
+        {
+            for (int dep : entry.second)
+            {
+                edges.push_back({{"taskId", dep}, {"dependsOnId", entry.first}});
+            }
+        }
+        res.set_content(edges.dump(), "application/json");
+    });
+
+    svr->Post("/api/dependencies", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            auto json = nlohmann::json::parse(req.body);
+            int taskId = json.value("taskId", 0);
+            int dependsOnId = json.value("dependsOnId", 0);
+
+            if (taskId <= 0 || dependsOnId <= 0)
+            {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json({{"error", "Both taskId and dependsOnId must be positive integers"}}).dump(),
+                    "application/json");
+                return;
+            }
+
+            if (!taskManager.getTaskById(taskId) || !taskManager.getTaskById(dependsOnId))
+            {
+                res.status = 404;
+                res.set_content(nlohmann::json({{"error", "One or both tasks not found"}}).dump(), "application/json");
+                return;
+            }
+
+            if (!graph.addDependency(taskId, dependsOnId))
+            {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json({{"error", "Dependency already exists or task cannot depend on itself"}}).dump(),
+                    "application/json");
+                return;
+            }
+
+            if (graph.hasCycleDFS())
+            {
+                graph.removeDependency(taskId, dependsOnId);
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Cannot add dependency: cycle detected"}}).dump(),
+                                "application/json");
+                return;
+            }
+
+            res.set_content(nlohmann::json({{"status", "ok"}}).dump(), "application/json");
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    svr->Delete("/api/dependencies", [this](const httplib::Request &req, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        try
+        {
+            std::string taskIdStr = req.get_param_value("taskId");
+            std::string dependsOnIdStr = req.get_param_value("dependsOnId");
+            if (taskIdStr.empty() || dependsOnIdStr.empty())
+            {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json({{"error", "Both taskId and dependsOnId query parameters are required"}}).dump(),
+                    "application/json");
+                return;
+            }
+            int taskId = std::stoi(taskIdStr);
+            int dependsOnId = std::stoi(dependsOnIdStr);
+
+            if (taskId <= 0 || dependsOnId <= 0)
+            {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json({{"error", "Both taskId and dependsOnId must be positive integers"}}).dump(),
+                    "application/json");
+                return;
+            }
+
+            if (graph.removeDependency(taskId, dependsOnId))
+            {
+                res.set_content(nlohmann::json({{"status", "ok"}}).dump(), "application/json");
+            }
+            else
+            {
+                res.status = 404;
+                res.set_content(nlohmann::json({{"error", "Dependency not found"}}).dump(), "application/json");
+            }
+        }
+        catch (const std::exception &e)
+        {
+            res.status = 400;
+            res.set_content(nlohmann::json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
+    svr->Get("/api/recommendations", [this](const httplib::Request &, httplib::Response &res) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto order = graph.buildRecommendationOrder(taskManager.getAllTasks());
+        res.set_content(nlohmann::json(order).dump(), "application/json");
+    });
+
     std::cout << "Server started at http://localhost:" << port << std::endl;
-    svr.listen("0.0.0.0", port);
+    svr->listen("0.0.0.0", port);
+}
+
+void Server::stop()
+{
+    if (svr)
+    {
+        svr->stop();
+    }
 }
