@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { AlgorithmsPage, BenchmarkReportPage as BenchmarksPage, DependenciesPage } from './AdvancedPages.jsx'
+import { AlgorithmsPage, DependenciesPage } from './AdvancedPages.jsx'
 import './index.css'
 
 const API_BASE = '/api'
@@ -64,13 +64,6 @@ function App() {
             Рекомендации
           </button>
           <button
-            className={`btn ${activePage === 'benchmarks' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setActivePage('benchmarks')}
-            aria-pressed={activePage === 'benchmarks'}
-          >
-            Бенчмарки
-          </button>
-          <button
             className={`btn ${activePage === 'algorithms' ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setActivePage('algorithms')}
             aria-pressed={activePage === 'algorithms'}
@@ -93,7 +86,6 @@ function App() {
         {activePage === 'dependencies' && <DependenciesPage />}
         {activePage === 'stats' && <StatsPage />}
         {activePage === 'recommended' && <RecommendedPage />}
-        {activePage === 'benchmarks' && <BenchmarksPage />}
       </main>
 
       <div className="toast-container" aria-live="polite" aria-relevant="additions">
@@ -569,5 +561,4 @@ function RecommendedPage() {
   )
 }
 
-// ==================== Benchmarks Page ====================
 export default App
