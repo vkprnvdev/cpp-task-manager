@@ -1,19 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { API_BASE, getApiError, requestJson } from './api.js'
 import { formatDate } from './formatDate.js'
-
-const API_BASE = '/api'
-
-async function getApiError(response, fallback = 'Ошибка запроса') {
-  const payload = await response.json().catch(() => null)
-  return payload?.error || (fallback + ' (HTTP ' + response.status + ')')
-}
-
-async function requestJson(path, options) {
-  const response = await fetch(API_BASE + path, options)
-  if (!response.ok) throw new Error(await getApiError(response))
-  if (response.status === 204) return null
-  return response.json()
-}
 
 function withQuery(path, values) {
   const query = new URLSearchParams()
@@ -71,7 +58,7 @@ function TaskTable({ tasks, emptyText = 'Нет задач для отображ
                 <div className="tag-list">
                   {(task.tags || []).length === 0
                     ? <span className="text-brand-fg-subtle">—</span>
-                    : task.tags.map(tag => <span className="badge badge-tag" key={tag}>{tag}</span>)}
+                    : task.tags.map((tag, idx) => <span className="badge badge-tag" key={`${tag}-${idx}`}>{tag}</span>)}
                 </div>
               </td>
             </tr>
