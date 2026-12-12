@@ -136,6 +136,16 @@ function TasksPage({ showToast }) {
     return () => { active = false }
   }, [showToast])
 
+  // Listen for Esc only while the form is open, and remove the listener when it closes
+  useEffect(() => {
+    if (!modalOpen) return
+    const closeOnEscape = event => {
+      if (event.key === 'Escape') setModalOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [modalOpen])
+
   const openCreateModal = () => {
     setEditingTask(null)
     setFormData({ name: '', priority: 5, deadline: '', status: false, tags: '' })
