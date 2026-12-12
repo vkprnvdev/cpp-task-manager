@@ -61,9 +61,42 @@ TEST_CASE("Validation rules and calendar dates")
     CHECK_FALSE(tm.addTask(Task{0, "Non-leap Feb 29", 5, false, "2026-02-29", {}}, err));
     CHECK_FALSE(tm.addTask(Task{0, "April 31", 5, false, "2026-04-31", {}}, err));
     CHECK_FALSE(tm.addTask(Task{0, "Bad tag", 5, false, "2026-12-01", {"a;b"}}, err));
+    CHECK_FALSE(tm.addTask(Task{0, "Line1\nLine2", 5, false, "2026-12-01", {}}, err));
+    CHECK_FALSE(tm.addTask(Task{0, "Line1\rLine2", 5, false, "2026-12-01", {}}, err));
 
     // Високосный год и прошлая дата допустимы
     CHECK(tm.addTask(Task{0, "Leap day", 7, false, "2024-02-29", {}}, err));
+}
+
+TEST_CASE("Audit edge cases: CSV header check, JSON int overflow, INT_MAX nextId")
+{
+    TaskManager tm;
+    std::string err;
+
+    REQUIRE(tm.addTask(Task{0, "Existing task", 5, false, "2026-12-01", {}}, err));
+    REQUIRE(tm.getAllTasks().size() == 1);
+
+    // Одиночная строка "id" не является корректным CSV-заголовком и не должна стирать задачи
+    CHECK_FALSE(tm.loadFromCSVString("id\n", err));
+    CHECK(tm.getAllTasks().size() == 1);
+    CHECK(tm.getTaskById(1) != nullptr);
+
+    // Переполнение int в JSON не должно молча усекаться
+    const std::string overflowIdJson =
+        R"([{"id": 4294967297, "name": "Overflow", "priority": 5, "status": false, "deadline": "2026-12-01"}])";
+    CHECK_FALSE(tm.loadFromJSONString(overflowIdJson, err));
+    CHECK(tm.getAllTasks().size() == 1);
+
+    const std::string overflowPrioJson =
+        R"([{"id": 2, "name": "Overflow prio", "priority": 4294967297, "status": false, "deadline": "2026-12-01"}])";
+    CHECK_FALSE(tm.loadFromJSONString(overflowPrioJson, err));
+    CHECK(tm.getAllTasks().size() == 1);
+
+    // Граничный INT_MAX не вызывает переполнения при пересчёте nextId
+    const std::string maxIntJson =
+        R"([{"id": 2147483647, "name": "Max ID", "priority": 5, "status": false, "deadline": "2026-12-01"}])";
+    REQUIRE(tm.loadFromJSONString(maxIntJson, err));
+    CHECK(tm.getNextId() == 2147483647);
 }
 
 TEST_CASE("CSV import, atomic rollback, and roundtrip")

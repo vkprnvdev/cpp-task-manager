@@ -13,6 +13,8 @@ void waitForServer(int port, int maxAttempts = 50)
     for (int i = 0; i < maxAttempts; ++i)
     {
         httplib::Client cli("127.0.0.1", port);
+        cli.set_connection_timeout(0, 200000);
+        cli.set_read_timeout(1, 0);
         auto res = cli.Get("/api/health");
         if (res && res->status == 200)
         {
@@ -730,6 +732,72 @@ TEST_CASE("Server: benchmarks endpoint")
             CHECK(result["sorting"]["insertionSort"].is_null());
         }
     }
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: strict query parameter validation returns 400")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18096); });
+    waitForServer(18096);
+
+    httplib::Client cli("127.0.0.1", 18096);
+
+    cli.Post("/api/tasks", R"({"name":"Task 1","priority":5,"deadline":"2026-12-10"})", "application/json");
+
+    // /api/tasks/sorted invalid enum params
+    auto res = cli.Get("/api/tasks/sorted?method=bubble");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    res = cli.Get("/api/tasks/sorted?field=unknown");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    res = cli.Get("/api/tasks/sorted?direction=sideways");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    // /api/tasks/top-n invalid method and trailing-junk int
+    res = cli.Get("/api/tasks/top-n?n=5&method=magic");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    res = cli.Get("/api/tasks/top-n?n=10abc");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    // /api/tasks/by-id trailing-junk int
+    res = cli.Get("/api/tasks/by-id?id=10abc");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    // /api/tasks/filter invalid status and trailing-junk priority ints
+    res = cli.Get("/api/tasks/filter?status=invalid");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    res = cli.Get("/api/tasks/filter?minPriority=10abc");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    res = cli.Get("/api/tasks/filter?maxPriority=10abc");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    // DELETE /api/dependencies trailing-junk ints
+    res = cli.Delete("/api/dependencies?taskId=10abc&dependsOnId=1");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
+
+    res = cli.Delete("/api/dependencies?taskId=1&dependsOnId=2xyz");
+    REQUIRE(res != nullptr);
+    CHECK(res->status == 400);
 
     server.stop();
     serverThread.join();

@@ -2,6 +2,7 @@
 #include "Algorithms.h"
 #include "Benchmark.h"
 #include "Statistics.h"
+#include <cctype>
 #include <chrono>
 #include <ctime>
 #include <httplib.h>
@@ -11,6 +12,43 @@
 #include <sstream>
 #include <string>
 #include <vector>
+
+namespace
+{
+std::mutex logMutex;
+
+bool parseIntStrict(const std::string &raw, int &outValue)
+{
+    if (raw.empty())
+    {
+        return false;
+    }
+
+    for (std::size_t i = 0; i < raw.size(); ++i)
+    {
+        if (std::isspace(static_cast<unsigned char>(raw[i])))
+        {
+            return false;
+        }
+    }
+
+    try
+    {
+        std::size_t pos = 0;
+        int val = std::stoi(raw, &pos);
+        if (pos != raw.size())
+        {
+            return false;
+        }
+        outValue = val;
+        return true;
+    }
+    catch (const std::exception &)
+    {
+        return false;
+    }
+}
+} // namespace
 
 Server::Server(TaskManager &tm, DependencyGraph &dg) : taskManager(tm), graph(dg)
 {
@@ -56,6 +94,7 @@ void Server::start(int port)
     svr = std::make_unique<httplib::Server>();
 
     svr->set_logger([](const httplib::Request &req, const httplib::Response &res) {
+        std::lock_guard<std::mutex> logLock(logMutex);
         std::cout << "[" << nowStr() << "] " << req.method << " " << req.path << " -> " << res.status << std::endl;
     });
 
@@ -263,7 +302,11 @@ void Server::start(int port)
             std::string directionStr = req.get_param_value("direction");
 
             SortMethod method = SortMethod::QUICK;
-            if (methodStr == "merge")
+            if (methodStr.empty() || methodStr == "quick")
+            {
+                method = SortMethod::QUICK;
+            }
+            else if (methodStr == "merge")
             {
                 method = SortMethod::MERGE;
             }
@@ -271,9 +314,21 @@ void Server::start(int port)
             {
                 method = SortMethod::INSERTION;
             }
+            else
+            {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json({{"error", "Invalid sort method. Use 'quick', 'merge', or 'insertion'"}}).dump(),
+                    "application/json");
+                return;
+            }
 
             SortField field = SortField::PRIORITY;
-            if (fieldStr == "deadline")
+            if (fieldStr.empty() || fieldStr == "priority")
+            {
+                field = SortField::PRIORITY;
+            }
+            else if (fieldStr == "deadline")
             {
                 field = SortField::DEADLINE;
             }
@@ -281,11 +336,30 @@ void Server::start(int port)
             {
                 field = SortField::NAME;
             }
+            else
+            {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json({{"error", "Invalid sort field. Use 'priority', 'deadline', or 'name'"}}).dump(),
+                    "application/json");
+                return;
+            }
 
             bool ascending = true;
-            if (directionStr == "desc")
+            if (directionStr.empty() || directionStr == "asc")
+            {
+                ascending = true;
+            }
+            else if (directionStr == "desc")
             {
                 ascending = false;
+            }
+            else
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Invalid sort direction. Use 'asc' or 'desc'"}}).dump(),
+                                "application/json");
+                return;
             }
 
             std::vector<Task> tasks = taskManager.getAllTasks();
@@ -341,9 +415,8 @@ void Server::start(int port)
                 return;
             }
 
-            std::size_t pos = 0;
-            int id = std::stoi(idStr, &pos);
-            if (pos != idStr.size())
+            int id = 0;
+            if (!parseIntStrict(idStr, id))
             {
                 res.status = 400;
                 res.set_content(nlohmann::json({{"error", "Query parameter 'id' must be an integer"}}).dump(),
@@ -390,18 +463,43 @@ void Server::start(int port)
                 {
                     filter.status = false;
                 }
+                else
+                {
+                    res.status = 400;
+                    res.set_content(nlohmann::json({{"error", "Invalid status. Use 'true' or 'false'"}}).dump(),
+                                    "application/json");
+                    return;
+                }
             }
 
             std::string minPrioStr = req.get_param_value("minPriority");
             if (!minPrioStr.empty())
             {
-                filter.minPriority = std::stoi(minPrioStr);
+                int minPrio = 0;
+                if (!parseIntStrict(minPrioStr, minPrio))
+                {
+                    res.status = 400;
+                    res.set_content(
+                        nlohmann::json({{"error", "Query parameter 'minPriority' must be an integer"}}).dump(),
+                        "application/json");
+                    return;
+                }
+                filter.minPriority = minPrio;
             }
 
             std::string maxPrioStr = req.get_param_value("maxPriority");
             if (!maxPrioStr.empty())
             {
-                filter.maxPriority = std::stoi(maxPrioStr);
+                int maxPrio = 0;
+                if (!parseIntStrict(maxPrioStr, maxPrio))
+                {
+                    res.status = 400;
+                    res.set_content(
+                        nlohmann::json({{"error", "Query parameter 'maxPriority' must be an integer"}}).dump(),
+                        "application/json");
+                    return;
+                }
+                filter.maxPriority = maxPrio;
             }
 
             std::string deadlineFrom = req.get_param_value("deadlineFrom");
@@ -449,17 +547,32 @@ void Server::start(int port)
                 return;
             }
 
-            int n = std::stoi(nStr);
+            int n = 0;
+            if (!parseIntStrict(nStr, n))
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Query parameter 'n' must be an integer"}}).dump(),
+                                "application/json");
+                return;
+            }
+
             std::vector<Task> tasks = taskManager.getAllTasks();
             std::vector<Task> results;
 
-            if (methodStr == "bst")
+            if (methodStr.empty() || methodStr == "sort")
+            {
+                results = Algorithms::getTopNBySort(tasks, n);
+            }
+            else if (methodStr == "bst")
             {
                 results = Algorithms::getTopNByBST(tasks, n);
             }
             else
             {
-                results = Algorithms::getTopNBySort(tasks, n);
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", "Invalid top-n method. Use 'sort' or 'bst'"}}).dump(),
+                                "application/json");
+                return;
             }
 
             res.set_content(nlohmann::json(results).dump(), "application/json");
@@ -562,8 +675,16 @@ void Server::start(int port)
                     "application/json");
                 return;
             }
-            int taskId = std::stoi(taskIdStr);
-            int dependsOnId = std::stoi(dependsOnIdStr);
+            int taskId = 0;
+            int dependsOnId = 0;
+            if (!parseIntStrict(taskIdStr, taskId) || !parseIntStrict(dependsOnIdStr, dependsOnId))
+            {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json({{"error", "Both taskId and dependsOnId must be integers"}}).dump(),
+                    "application/json");
+                return;
+            }
 
             if (taskId <= 0 || dependsOnId <= 0)
             {

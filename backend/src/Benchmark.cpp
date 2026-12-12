@@ -119,6 +119,8 @@ double measureSort(const std::vector<Task> &source, SortMethod method)
     const auto end = std::chrono::steady_clock::now();
 
     sink += static_cast<long long>(copy.size());
+    const long long guard = sink;
+    (void)guard;
     return rawMicros(end - start);
 }
 
@@ -139,6 +141,8 @@ double measureBinarySearch(const std::vector<Task> &sortedById, int size, std::m
     }
     const auto end = std::chrono::steady_clock::now();
 
+    const long long guard = sink;
+    (void)guard;
     return rawMicros(end - start) / static_cast<double>(BINARY_SEARCH_ITERATIONS);
 }
 
@@ -153,6 +157,8 @@ double measureLinearSearch(const std::vector<Task> &tasks)
     }
     const auto end = std::chrono::steady_clock::now();
 
+    const long long guard = sink;
+    (void)guard;
     return rawMicros(end - start) / static_cast<double>(LINEAR_SEARCH_RUNS);
 }
 
@@ -164,6 +170,8 @@ double measureTopNBySort(const std::vector<Task> &tasks)
     const auto end = std::chrono::steady_clock::now();
 
     sink += static_cast<long long>(top.size());
+    const long long guard = sink;
+    (void)guard;
     return rawMicros(end - start);
 }
 
@@ -175,6 +183,8 @@ double measureTopNByBST(const std::vector<Task> &tasks)
     const auto end = std::chrono::steady_clock::now();
 
     sink += static_cast<long long>(top.size());
+    const long long guard = sink;
+    (void)guard;
     return rawMicros(end - start);
 }
 } // namespace
