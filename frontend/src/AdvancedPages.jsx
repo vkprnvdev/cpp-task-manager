@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { formatDate } from './formatDate.js'
 
 const API_BASE = '/api'
 
@@ -60,7 +61,7 @@ function TaskTable({ tasks, emptyText = 'Нет задач для отображ
               <td className="tabular-nums text-brand-fg-muted">{numbered ? index + 1 : task.id}</td>
               <td className="font-medium">{task.name}</td>
               <td><span className="badge badge-priority">{task.priority}</span></td>
-              <td className="text-brand-fg-muted">{task.deadline || '—'}</td>
+              <td className="text-brand-fg-muted">{formatDate(task.deadline)}</td>
               <td>
                 <span className={'badge ' + (task.status ? 'badge-status-completed' : 'badge-status-pending')}>
                   {task.status ? 'Выполнено' : 'Активно'}
