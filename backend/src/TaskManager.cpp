@@ -1,7 +1,9 @@
 #include "TaskManager.h"
 
 #include <cctype>
+#include <cstdint>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <unordered_set>
 #include <utility>
@@ -314,6 +316,53 @@ std::string escapeCsvField(const std::string &value)
     return escaped;
 }
 
+bool parseJsonInt(const nlohmann::json &value, int &outValue)
+{
+    if (!value.is_number_integer())
+    {
+        return false;
+    }
+
+    if (value.is_number_unsigned())
+    {
+        const std::uint64_t uval = value.get<std::uint64_t>();
+        if (uval > static_cast<std::uint64_t>(std::numeric_limits<int>::max()))
+        {
+            return false;
+        }
+        outValue = static_cast<int>(uval);
+        return true;
+    }
+
+    const std::int64_t sval = value.get<std::int64_t>();
+    if (sval < static_cast<std::int64_t>(std::numeric_limits<int>::min()) ||
+        sval > static_cast<std::int64_t>(std::numeric_limits<int>::max()))
+    {
+        return false;
+    }
+    outValue = static_cast<int>(sval);
+    return true;
+}
+
+bool isCsvHeaderRow(const std::vector<std::string> &fields)
+{
+    if (fields.size() != 5 && fields.size() != 6)
+    {
+        return false;
+    }
+    if (toLowerAscii(trim(fields[0])) != "id" || toLowerAscii(trim(fields[1])) != "name" ||
+        toLowerAscii(trim(fields[2])) != "priority" || toLowerAscii(trim(fields[3])) != "status" ||
+        toLowerAscii(trim(fields[4])) != "deadline")
+    {
+        return false;
+    }
+    if (fields.size() == 6 && toLowerAscii(trim(fields[5])) != "tags")
+    {
+        return false;
+    }
+    return true;
+}
+
 std::string stripUtf8Bom(const std::string &text)
 {
     if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
@@ -347,7 +396,14 @@ void TaskManager::recalculateNextId()
             maxId = tasks[i].id;
         }
     }
-    nextId = maxId + 1;
+    if (maxId >= std::numeric_limits<int>::max())
+    {
+        nextId = std::numeric_limits<int>::max();
+    }
+    else
+    {
+        nextId = maxId + 1;
+    }
 }
 
 bool TaskManager::validateTask(const Task &task, std::string &errorMsg) const
@@ -362,6 +418,15 @@ bool TaskManager::validateTask(const Task &task, std::string &errorMsg) const
     {
         errorMsg = "Task name cannot be empty";
         return false;
+    }
+
+    for (std::size_t i = 0; i < task.name.size(); ++i)
+    {
+        if (task.name[i] == '\n' || task.name[i] == '\r')
+        {
+            errorMsg = "Task name cannot contain newline or carriage return characters";
+            return false;
+        }
     }
 
     if (task.priority < 1 || task.priority > 10)
@@ -421,7 +486,14 @@ bool TaskManager::addTask(const Task &task, std::string &errorMsg, int *assigned
     tasks.push_back(normalized);
     if (normalized.id >= nextId)
     {
-        nextId = normalized.id + 1;
+        if (normalized.id >= std::numeric_limits<int>::max())
+        {
+            nextId = std::numeric_limits<int>::max();
+        }
+        else
+        {
+            nextId = normalized.id + 1;
+        }
     }
 
     if (assignedId != nullptr)
@@ -518,7 +590,7 @@ bool TaskManager::loadFromCSVString(const std::string &content, std::string &err
         if (!checkedHeader)
         {
             checkedHeader = true;
-            if (!fields.empty() && toLowerAscii(trim(fields[0])) == "id")
+            if (isCsvHeaderRow(fields))
             {
                 continue;
             }
@@ -691,9 +763,17 @@ bool TaskManager::loadFromJSONString(const std::string &content, std::string &er
         }
 
         Task task;
-        task.id = item["id"].get<int>();
+        if (!parseJsonInt(item["id"], task.id) || task.id <= 0)
+        {
+            errorMsg = "JSON item #" + std::to_string(i) + ": 'id' must be an integer in range [1, INT_MAX]";
+            return false;
+        }
         task.name = item["name"].get<std::string>();
-        task.priority = item["priority"].get<int>();
+        if (!parseJsonInt(item["priority"], task.priority))
+        {
+            errorMsg = "JSON item #" + std::to_string(i) + ": 'priority' is out of integer range";
+            return false;
+        }
         task.status = item["status"].get<bool>();
         task.deadline = item["deadline"].get<std::string>();
 

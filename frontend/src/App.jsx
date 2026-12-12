@@ -1,30 +1,18 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { AlgorithmsPage, DependenciesPage } from "./AdvancedPages.jsx";
+import { API_BASE, getApiError, requestJson } from "./api.js";
 import { formatDate } from "./formatDate.js";
 import "./index.css";
-
-const API_BASE = "/api";
-
-async function getApiError(response, fallback = "Ошибка запроса") {
-  const payload = await response.json().catch(() => null);
-  return payload?.error || fallback + " (HTTP " + response.status + ")";
-}
-
-async function requestJson(path, options) {
-  const response = await fetch(API_BASE + path, options);
-  if (!response.ok) throw new Error(await getApiError(response));
-  if (response.status === 204) return null;
-  return response.json();
-}
 
 function App() {
   const [activePage, setActivePage] = useState("tasks");
   const [toasts, setToasts] = useState([]);
   const mainRef = useRef(null);
   const hasMountedPage = useRef(false);
+  const nextToastId = useRef(0);
 
   const showToast = useCallback((message, type = "info") => {
-    const id = Date.now();
+    const id = ++nextToastId.current;
     setToasts((prev) => [...prev, { id, message, type }]);
     setTimeout(
       () => setToasts((prev) => prev.filter((t) => t.id !== id)),
@@ -214,8 +202,7 @@ function TasksPage({ showToast }) {
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Ошибка сохранения");
+        throw new Error(await getApiError(res, "Ошибка сохранения"));
       }
       showToast(editingTask ? "Задача обновлена" : "Задача создана", "success");
       setModalOpen(false);
@@ -372,8 +359,8 @@ function TasksPage({ showToast }) {
                   </td>
                   <td>
                     <div className="flex flex-wrap gap-1">
-                      {task.tags.map((tag) => (
-                        <span key={tag} className="badge badge-tag">
+                      {task.tags.map((tag, idx) => (
+                        <span key={`${tag}-${idx}`} className="badge badge-tag">
                           {tag}
                         </span>
                       ))}
@@ -455,7 +442,7 @@ function TasksPage({ showToast }) {
 
       {modalOpen && (
         <div className="modal-overlay">
-          <div className="modal">
+          <div className="modal" role="dialog" aria-modal="true">
             <div className="modal-header">
               <h3 className="modal-title">
                 {editingTask ? "Редактировать задачу" : "Новая задача"}
@@ -594,15 +581,26 @@ function TasksPage({ showToast }) {
 function StatsPage() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`${API_BASE}/stats`)
-      .then((res) => res.json())
+    let active = true;
+    requestJson("/stats")
       .then((data) => {
-        setStats(data);
-        setLoading(false);
+        if (active) {
+          setStats(data);
+          setLoading(false);
+        }
       })
-      .catch(() => setLoading(false));
+      .catch((requestError) => {
+        if (active) {
+          setError(requestError.message);
+          setLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   if (loading)
@@ -611,8 +609,13 @@ function StatsPage() {
         <div className="spinner"></div>Загрузка...
       </div>
     );
-  if (!stats)
-    return <div className="error-message">Не удалось загрузить статистику</div>;
+  if (error || !stats)
+    return (
+      <div className="api-error" role="alert">
+        <strong>Не удалось загрузить статистику</strong>
+        {error && <span>{error}</span>}
+      </div>
+    );
 
   const maxCount = Math.max(...Object.values(stats.byPriority || {}), 1);
 
@@ -771,8 +774,8 @@ function RecommendedPage() {
                   </td>
                   <td>
                     <div className="flex flex-wrap gap-1">
-                      {task.tags.map((tag) => (
-                        <span key={tag} className="badge badge-tag">
+                      {task.tags.map((tag, idx) => (
+                        <span key={`${tag}-${idx}`} className="badge badge-tag">
                           {tag}
                         </span>
                       ))}
