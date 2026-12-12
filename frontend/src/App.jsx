@@ -352,8 +352,8 @@ function TasksPage({ showToast }) {
       )}
 
       {modalOpen && (
-        <div className="modal-overlay" onClick={() => setModalOpen(false)}>
-          <div className="modal" onClick={e => e.stopPropagation()}>
+        <div className="modal-overlay">
+          <div className="modal">
             <div className="modal-header">
               <h3 className="modal-title">{editingTask ? 'Редактировать задачу' : 'Новая задача'}</h3>
             <button type="button" className="modal-close" onClick={() => setModalOpen(false)} aria-label="Закрыть окно">✕</button>
