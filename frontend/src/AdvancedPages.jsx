@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { formatDate } from './formatDate.js'
 
 const API_BASE = '/api'
 
@@ -60,7 +61,7 @@ function TaskTable({ tasks, emptyText = 'Нет задач для отображ
               <td className="tabular-nums text-brand-fg-muted">{numbered ? index + 1 : task.id}</td>
               <td className="font-medium">{task.name}</td>
               <td><span className="badge badge-priority">{task.priority}</span></td>
-              <td className="text-brand-fg-muted">{task.deadline || '—'}</td>
+              <td className="text-brand-fg-muted">{formatDate(task.deadline)}</td>
               <td>
                 <span className={'badge ' + (task.status ? 'badge-status-completed' : 'badge-status-pending')}>
                   {task.status ? 'Выполнено' : 'Активно'}
@@ -706,183 +707,6 @@ export function DependenciesPage() {
           </div>
         )}
       </Panel>
-    </div>
-  )
-}
-
-const benchmarkMetrics = [
-  { path: ['sorting', 'quickSort'], label: 'Quick Sort', tone: 'quick' },
-  { path: ['sorting', 'mergeSort'], label: 'Merge Sort', tone: 'merge' },
-  { path: ['sorting', 'insertionSort'], label: 'Insertion Sort', tone: 'insertion' },
-  { path: ['searching', 'linearSearch'], label: 'Линейный поиск', tone: 'insertion' },
-  { path: ['searching', 'binarySearch'], label: 'Бинарный поиск', tone: 'quick' },
-  { path: ['topN', 'bySort'], label: 'Top-N · Sort', tone: 'quick' },
-  { path: ['topN', 'byBST'], label: 'Top-N · BST', tone: 'merge' },
-]
-
-const sortingSeries = benchmarkMetrics.slice(0, 3)
-const searchingSeries = benchmarkMetrics.slice(3, 5)
-const topNSeries = benchmarkMetrics.slice(5, 7)
-
-function getNestedValue(object, path) {
-  return path.reduce((value, key) => value?.[key], object)
-}
-
-function formatBenchmark(value) {
-  return value == null ? '—' : Number(value).toLocaleString(undefined, { maximumFractionDigits: 3 })
-}
-
-function BenchmarkBarChart({ title, description, rows, series, unit }) {
-  return (
-    <Panel title={title} description={description}>
-      <div className="chart-legend" aria-label={'Легенда: ' + title}>
-        {series.map(metric => (
-          <span key={metric.path.join('.')}><i className={'legend-dot ' + metric.tone} />{metric.label}</span>
-        ))}
-      </div>
-      <div className="benchmark-chart">
-        {rows.map(row => {
-          const rowValues = series
-            .map(metric => getNestedValue(row, metric.path))
-            .filter(value => Number.isFinite(value))
-          const rowMax = Math.max(0.001, ...rowValues)
-          return (
-            <div className="chart-row" key={row.size}>
-              <span className="chart-size">{Number(row.size).toLocaleString()}</span>
-              <div className="chart-bars">
-                {series.map(metric => {
-                  const value = getNestedValue(row, metric.path)
-                  const width = value == null ? 0 : Math.max(2, (value / rowMax) * 100)
-                  return (
-                    <div className="chart-series" key={metric.path.join('.')}>
-                      <span className="chart-series-label">{metric.label}</span>
-                      {value == null
-                        ? <span className="chart-skipped">Не запускался</span>
-                        : (
-                          <div className="chart-track">
-                            <div
-                              className={'chart-bar ' + metric.tone}
-                              style={{ width: width + '%' }}
-                              title={metric.label + ': ' + formatBenchmark(value) + ' ' + unit}
-                            />
-                          </div>
-                        )}
-                      {value != null && <span className="chart-value">{formatBenchmark(value)} {unit}</span>}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </Panel>
-  )
-}
-
-export function BenchmarkReportPage() {
-  const [data, setData] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let active = true
-    requestJson('/benchmarks')
-      .then(result => { if (active) setData(result) })
-      .catch(requestError => { if (active) setError(requestError.message) })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [])
-
-  const rows = data?.results || []
-  const unit = data?.meta?.unit || 'us'
-
-  if (loading) return <div className="loading"><div className="spinner" />Запуск бенчмарков…</div>
-  if (error) return <div className="api-error" role="alert"><strong>Не удалось загрузить бенчмарки</strong><span>{error}</span></div>
-  if (rows.length === 0) return <div className="empty-results">Сервер не вернул результаты бенчмарков.</div>
-
-  return (
-    <div className="page-stack">
-      <PageHeading
-        eyebrow="Производительность"
-        title="Бенчмарки алгоритмов"
-        description="Замеры используют детерминированный набор задач. Все значения показаны в микросекундах."
-      />
-      <div className="benchmark-meta">
-        <div><span>Единицы</span><strong>{unit}</strong></div>
-        <div><span>Top-N</span><strong>{data.meta?.topN ?? '—'}</strong></div>
-        <div><span>Seed</span><strong>{data.meta?.seed ?? '—'}</strong></div>
-        <div><span>Поле сортировки</span><strong>{data.meta?.sortField || '—'}</strong></div>
-        <div><span>Размеров выборки</span><strong>{rows.length}</strong></div>
-      </div>
-
-      <Panel title="Результаты замеров" description="Insertion Sort пропускается на больших выборках из-за квадратичной сложности.">
-        <div className="table-container benchmark-table">
-          <table>
-            <thead>
-              <tr>
-                <th rowSpan="2">Задач</th>
-                <th colSpan="3">Сортировка</th>
-                <th colSpan="2">Поиск</th>
-                <th colSpan="2">Top-N</th>
-              </tr>
-              <tr>
-                {benchmarkMetrics.map(metric => <th key={metric.path.join('.')}>{metric.label}</th>)}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map(row => (
-                <tr key={row.size}>
-                  <td className="font-bold tabular-nums text-accent">{Number(row.size).toLocaleString()}</td>
-                  {benchmarkMetrics.map(metric => (
-                    <td key={metric.path.join('.')} className="tabular-nums font-mono">
-                      {formatBenchmark(getNestedValue(row, metric.path))}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="table-note">— означает, что алгоритм не запускался для этого размера.</p>
-      </Panel>
-
-      <BenchmarkBarChart
-        title="Время сортировки (Quick vs Merge vs Insertion)"
-        description="Масштаб нормирован отдельно для каждого размера выборки, чтобы было удобно сравнивать алгоритмы внутри одной строки."
-        rows={rows}
-        series={sortingSeries}
-        unit={unit}
-      />
-
-      <BenchmarkBarChart
-        title="Время поиска (Линейный vs Бинарный)"
-        description="Сравнение линейного поиска по подстроке O(n) и бинарного поиска по ID O(log n) на одном размере выборки."
-        rows={rows}
-        series={searchingSeries}
-        unit={unit}
-      />
-
-      <BenchmarkBarChart
-        title="Выборка Top-N (Полная сортировка vs BST)"
-        description="Сравнение получения N приоритетных задач через Quick Sort и через двоичное дерево поиска (BST)."
-        rows={rows}
-        series={topNSeries}
-        unit={unit}
-      />
-
-      {data.complexity && (
-        <Panel title="Оценка сложности" description="Асимптотическая сложность алгоритмов из отчёта.">
-          <div className="complexity-grid">
-            {Object.entries(data.complexity).map(([name, value]) => (
-              <div className="complexity-item" key={name}>
-                <strong>{name}</strong>
-                <code>{value}</code>
-              </div>
-            ))}
-          </div>
-        </Panel>
-      )}
     </div>
   )
 }
