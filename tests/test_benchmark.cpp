@@ -48,7 +48,6 @@ TEST_CASE("Benchmark: report содержит обязательные секц�
     CHECK(report["meta"]["topN"] == 10);
     CHECK(report["meta"]["seed"] == 42);
     CHECK(report["meta"]["sortField"] == "priority");
-    CHECK(report["meta"]["insertionSortMaxSize"] == 5000);
     CHECK(report["meta"]["searchIterations"]["linear"] == 5);
     CHECK(report["meta"]["searchIterations"]["binary"] == 1000);
 }
@@ -100,11 +99,7 @@ TEST_CASE("Benchmark: числовые метрики конечны и неот
         CHECK(isFiniteNonNegative(result["searching"]["binarySearch"]));
         CHECK(isFiniteNonNegative(result["topN"]["bySort"]));
         CHECK(isFiniteNonNegative(result["topN"]["byBST"]));
-
-        if (!result["sorting"]["insertionSort"].is_null())
-        {
-            CHECK(isFiniteNonNegative(result["sorting"]["insertionSort"]));
-        }
+        CHECK(isFiniteNonNegative(result["sorting"]["insertionSort"]));
     }
 }
 
@@ -116,24 +111,17 @@ TEST_CASE("Benchmark: на максимальном размере сортир�
     REQUIRE(last["size"].get<int>() == 50000);
     CHECK(last["sorting"]["quickSort"].get<double>() > 0.0);
     CHECK(last["sorting"]["mergeSort"].get<double>() > 0.0);
+    CHECK(last["sorting"]["insertionSort"].get<double>() > 0.0);
     CHECK(last["topN"]["bySort"].get<double>() > 0.0);
     CHECK(last["topN"]["byBST"].get<double>() > 0.0);
 }
 
-TEST_CASE("Benchmark: insertionSort считается только до 5000 включительно")
+TEST_CASE("Benchmark: insertionSort считается на всех размерах")
 {
     const nlohmann::json &report = benchmarkReport();
 
     for (const auto &result : report["results"])
     {
-        const int size = result["size"].get<int>();
-        if (size <= 5000)
-        {
-            CHECK(result["sorting"]["insertionSort"].is_number());
-        }
-        else
-        {
-            CHECK(result["sorting"]["insertionSort"].is_null());
-        }
+        CHECK(result["sorting"]["insertionSort"].is_number());
     }
 }

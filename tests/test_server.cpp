@@ -680,7 +680,8 @@ TEST_CASE("Server: benchmarks endpoint")
 
     httplib::Client cli("127.0.0.1", 18095);
     cli.set_connection_timeout(30, 0);
-    cli.set_read_timeout(60, 0);
+    // InsertionSort on 50 000 tasks takes about a minute in a Debug build (CI)
+    cli.set_read_timeout(300, 0);
 
     auto res = cli.Get("/api/benchmarks");
     CHECK(res != nullptr);
@@ -696,7 +697,6 @@ TEST_CASE("Server: benchmarks endpoint")
     CHECK(data["meta"]["topN"] == 10);
     CHECK(data["meta"]["seed"] == 42);
     CHECK(data["meta"]["sortField"] == "priority");
-    CHECK(data["meta"]["insertionSortMaxSize"] == 5000);
     CHECK(data["meta"]["searchIterations"]["linear"] == 5);
     CHECK(data["meta"]["searchIterations"]["binary"] == 1000);
 
@@ -719,18 +719,9 @@ TEST_CASE("Server: benchmarks endpoint")
         CHECK(result["topN"].contains("byBST"));
     }
 
-    // insertionSort should be null for size > 5000
     for (const auto &result : data["results"])
     {
-        int size = result["size"].get<int>();
-        if (size <= 5000)
-        {
-            CHECK(result["sorting"]["insertionSort"].is_number());
-        }
-        else
-        {
-            CHECK(result["sorting"]["insertionSort"].is_null());
-        }
+        CHECK(result["sorting"]["insertionSort"].is_number());
     }
 
     server.stop();

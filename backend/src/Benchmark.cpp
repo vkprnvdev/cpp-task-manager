@@ -17,7 +17,6 @@ namespace
 {
 constexpr int SEED = 42;
 constexpr int TOP_N = 10;
-constexpr int INSERTION_SORT_MAX_SIZE = 5000;
 constexpr int LINEAR_SEARCH_RUNS = 5;
 constexpr int BINARY_SEARCH_ITERATIONS = 1000;
 
@@ -201,9 +200,7 @@ nlohmann::json Benchmark::runAllBenchmarks()
                       {"topN", TOP_N},
                       {"seed", SEED},
                       {"sortField", "priority"},
-                      {"insertionSortMaxSize", INSERTION_SORT_MAX_SIZE},
-                      {"searchIterations", {{"linear", LINEAR_SEARCH_RUNS}, {"binary", BINARY_SEARCH_ITERATIONS}}},
-                      {"note", "insertionSort skipped for size > 5000 due to O(n^2) complexity"}};
+                      {"searchIterations", {{"linear", LINEAR_SEARCH_RUNS}, {"binary", BINARY_SEARCH_ITERATIONS}}}};
 
     nlohmann::json sizesJson = nlohmann::json::array();
     for (std::size_t i = 0; i < sizeCount; ++i)
@@ -225,14 +222,7 @@ nlohmann::json Benchmark::runAllBenchmarks()
 
         item["sorting"]["quickSort"] = roundMicros(measureSort(tasksShuffled, SortMethod::QUICK));
         item["sorting"]["mergeSort"] = roundMicros(measureSort(tasksShuffled, SortMethod::MERGE));
-        if (size <= INSERTION_SORT_MAX_SIZE)
-        {
-            item["sorting"]["insertionSort"] = roundMicros(measureSort(tasksShuffled, SortMethod::INSERTION));
-        }
-        else
-        {
-            item["sorting"]["insertionSort"] = nullptr;
-        }
+        item["sorting"]["insertionSort"] = roundMicros(measureSort(tasksShuffled, SortMethod::INSERTION));
 
         item["searching"]["linearSearch"] = roundMicros(measureLinearSearch(tasksShuffled));
         item["searching"]["binarySearch"] = roundMicros(measureBinarySearch(tasksSortedById, size, gen));
