@@ -196,9 +196,9 @@ export default function TaskToolbar({
                   }
                   className="h-9 px-2.5 rounded-lg bg-surface border border-border text-sm text-ink"
                 >
-                  <option value="quick">Быстрая</option>
-                  <option value="merge">Слиянием</option>
-                  <option value="insertion">Вставками</option>
+                  <option value="quick">Быстрая (Quick Sort)</option>
+                  <option value="merge">Слиянием (Merge Sort)</option>
+                  <option value="insertion">Вставками (Insertion Sort)</option>
                 </select>
               </label>
 
@@ -287,7 +287,7 @@ export default function TaskToolbar({
               onChange={(event) => setTopNMethod(event.target.value)}
               className="h-8 px-2.5 rounded-lg bg-surface border border-border text-sm text-ink"
             >
-              <option value="sort">Полная сортировка</option>
+              <option value="sort">Полная сортировка (Sort)</option>
               <option value="bst">Дерево поиска (BST)</option>
             </select>
           </label>
