@@ -731,6 +731,30 @@ TEST_CASE("Server: задачу нельзя выполнить раньше е�
     serverThread.join();
 }
 
+TEST_CASE("Server: ответ на создание задачи совпадает с сохранённой задачей")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18100); });
+    waitForServer(18100);
+    httplib::Client cli("127.0.0.1", 18100);
+
+    auto created = cli.Post("/api/tasks",
+                            R"({"name":"  Купить колёса  ","priority":5,"deadline":"2026-12-20","tags":["car"," ",""]})",
+                            "application/json");
+    REQUIRE(created);
+    CHECK(created->status == 201);
+    const nlohmann::json body = nlohmann::json::parse(created->body);
+    CHECK(body["name"] == "Купить колёса");
+    CHECK(body["tags"] == nlohmann::json::array({"car"}));
+    CHECK(body["name"] == tm.getTaskById(body["id"].get<int>())->name);
+
+    server.stop();
+    serverThread.join();
+}
+
 TEST_CASE("Server: benchmarks endpoint")
 {
     TaskManager tm;

@@ -180,7 +180,9 @@ void Server::start(int port)
             int assignedId = 0;
             if (taskManager.addTask(task, errorMsg, &assignedId))
             {
-                task.id = assignedId;
+                // Answer with the stored task: addTask trims the name and drops empty tags,
+                // so the request body is not what was saved
+                task = *taskManager.getTaskById(assignedId);
                 res.status = 201;
                 res.set_content(nlohmann::json(task).dump(), "application/json");
             }
