@@ -21,25 +21,26 @@ export function LogoMark({ className = "" }) {
   );
 }
 
-// The double-struck Z of the name is drawn, because fonts render the ℤ character very differently.
-// The tinted band between the two diagonals keeps the "double" visible at small sizes.
+// The z of "tazik" is a lowercase double-struck z, a quiet nod to the integers (ℤ) in the same ink as
+// the other letters. It is drawn because few fonts have the 𝕫 character: a fallback font sets it
+// thinner and below the line. The stroke matches the semibold letters next to it.
 function DoubleZ() {
   return (
     <svg
-      viewBox="0 0 12 14"
+      viewBox="0 0 11 11"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.4"
+      strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      className="h-[0.74em] w-[0.68em] mx-[0.03em] text-accent"
+      className="h-[0.53em] w-[0.53em] mx-[0.02em]"
     >
-      <path d="M8 1h3L4 13H1z" fill="currentColor" fillOpacity="0.18" stroke="none" />
-      <path d="M1 1h10" />
-      <path d="M1 13h10" />
-      <path d="M8 1L1 13" />
-      <path d="M11 1L4 13" />
+      <path d="M6.6 1H10L4.4 10H1z" fill="currentColor" fillOpacity="0.22" stroke="none" />
+      <path d="M1 1h9" />
+      <path d="M1 10h9" />
+      <path d="M6.6 1L1 10" />
+      <path d="M10 1L4.4 10" />
     </svg>
   );
 }
@@ -50,7 +51,7 @@ export default function Logo() {
       <LogoMark className="w-7 h-7 shrink-0" />
       <span
         role="img"
-        aria-label="taℤik"
+        aria-label="tazik"
         className="inline-flex items-baseline text-[21px] font-semibold tracking-tight text-ink"
       >
         <span aria-hidden="true">ta</span>
