@@ -15,7 +15,7 @@ export default function DeadlineLabel({ deadline, completed }) {
       <Calendar size={13} aria-hidden="true" />
       <span className="whitespace-nowrap">{formatDate(deadline)}</span>
       {hint && (
-        <span className={`whitespace-nowrap ${overdue ? '' : 'text-ink-subtle'}`}>· {hint}</span>
+        <span className={`whitespace-nowrap ${overdue ? '' : 'text-ink-subtle'}`}>- {hint}</span>
       )}
     </span>
   )
