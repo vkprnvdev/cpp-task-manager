@@ -15,12 +15,12 @@ const NAV_ITEMS = [
 
 export default function Sidebar({ activePage, onNavigate, activeCount }) {
   return (
-    <aside className="bg-sidebar border-b border-border px-4 py-3 flex flex-col gap-3 min-[860px]:sticky min-[860px]:top-0 min-[860px]:h-screen min-[860px]:overflow-y-auto min-[860px]:w-[236px] min-[860px]:shrink-0 min-[860px]:border-b-0 min-[860px]:border-r min-[860px]:px-3.5 min-[860px]:py-5 min-[860px]:gap-5">
+    <aside className="bg-sidebar border-b border-border px-4 py-3 flex flex-col gap-3 min-[860px]:sticky min-[860px]:top-0 min-[860px]:h-screen min-[860px]:overflow-y-auto min-[860px]:w-[260px] min-[860px]:shrink-0 min-[860px]:border-b-0 min-[860px]:border-r min-[860px]:px-4 min-[860px]:py-6 min-[860px]:gap-7">
       <div className="flex items-center justify-between gap-2 px-1">
         <Logo />
         {activeCount !== null && (
           <span
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-surface-soft text-ink-muted tabular-nums shrink-0"
+            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-sm font-medium bg-surface-soft text-ink-muted tabular-nums shrink-0"
             title="Активные задачи"
           >
             {activeCount}
@@ -41,13 +41,13 @@ export default function Sidebar({ activePage, onNavigate, activeCount }) {
               type="button"
               onClick={() => onNavigate(item.id)}
               aria-current={isActive ? "page" : undefined}
-              className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm whitespace-nowrap transition-colors ${
+              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-[15px] whitespace-nowrap transition-colors ${
                 isActive
                   ? "bg-accent-soft text-accent font-medium"
                   : "text-ink-muted hover:bg-surface-soft hover:text-ink"
               }`}
             >
-              <Icon size={17} className="shrink-0" aria-hidden="true" />
+              <Icon size={19} className="shrink-0" aria-hidden="true" />
               <span>{item.label}</span>
             </button>
           );
