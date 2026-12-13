@@ -76,8 +76,16 @@ export default function DependencyGraph({ tasks, edges }) {
     setSelectedId((current) => (current === id ? null : id));
   };
 
+  // A wide scheme is centred, like its top rows; on a phone it would otherwise open on an empty edge
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (box) box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2;
+  }, [layout.width]);
+
   // Drag the scheme like a map instead of reaching for the scrollbar
   const startDrag = (event) => {
+    // A drag that ended on an empty spot never reached a task, so its flag must not eat the next click
+    clickAfterDrag.current = false;
     const box = scrollRef.current;
     if (event.button !== 0 || box.scrollWidth <= box.clientWidth) return;
     drag.current = { x: event.clientX, left: box.scrollLeft, moved: false };
@@ -165,6 +173,7 @@ export default function DependencyGraph({ tasks, edges }) {
             const lines = layout.labels.get(task.id);
             const isSelected = task.id === activeId;
             const dimmed = chain && !chain.nodes.has(task.id);
+            const done = task.status;
 
             return (
               <g
@@ -189,24 +198,37 @@ export default function DependencyGraph({ tasks, edges }) {
                   width={layout.nodeWidth}
                   height={layout.nodeHeight}
                   rx="10"
-                  fill={isSelected ? "var(--color-accent-soft)" : "var(--color-surface)"}
+                  fill={
+                    isSelected
+                      ? "var(--color-accent-soft)"
+                      : done
+                        ? "var(--color-surface-soft)"
+                        : "var(--color-surface)"
+                  }
                   stroke={
                     isSelected || (chain && !dimmed)
                       ? "var(--color-accent)"
                       : "var(--color-border-hover)"
                   }
                   strokeWidth={isSelected ? 2 : 1.25}
+                  strokeDasharray={done && !isSelected ? "4 3" : undefined}
                 />
                 <text
                   x="12"
                   y="22"
-                  fill="var(--color-ink-muted)"
+                  fill={done ? "var(--color-done)" : "var(--color-ink-muted)"}
                   fontSize="11"
                   fontWeight="500"
                 >
-                  {`#${task.id} · Приоритет ${task.priority}`}
+                  {done
+                    ? `#${task.id} · Выполнена`
+                    : `#${task.id} · Приоритет ${task.priority}`}
                 </text>
-                <text fill="var(--color-ink)" fontSize="13" fontWeight="600">
+                <text
+                  fill={done ? "var(--color-ink-muted)" : "var(--color-ink)"}
+                  fontSize="13"
+                  fontWeight="600"
+                >
                   {lines.map((line, index) => (
                     <tspan key={index} x="12" y={42 + index * layout.lineHeight}>
                       {line}
