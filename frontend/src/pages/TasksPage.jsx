@@ -22,6 +22,8 @@ import TaskFilterPanel from "../components/tasks/TaskFilterPanel.jsx";
 import TaskModal from "../components/tasks/TaskModal.jsx";
 import TaskRow from "../components/tasks/TaskRow.jsx";
 import TaskToolbar from "../components/tasks/TaskToolbar.jsx";
+import { isOverdue } from "../utils/formatDate.js";
+import { plural } from "../utils/plural.js";
 
 const EMPTY_FILTERS = {
   status: "",
@@ -49,6 +51,20 @@ const METHOD_LABELS = {
   merge: "слиянием (Merge Sort)",
   insertion: "вставками (Insertion Sort)",
 };
+
+// Counts come from the full list, not the filtered view, so the header always describes all tasks
+function formatSummary(tasks) {
+  if (tasks.length === 0) return "Пока нет задач";
+  const active = tasks.filter((task) => !task.status).length;
+  const overdue = tasks.filter((task) => isOverdue(task.deadline, task.status)).length;
+  const done = tasks.length - active;
+  const parts = [`${active} ${plural(active, ["активная", "активные", "активных"])}`];
+  if (overdue > 0) {
+    parts.push(`${overdue} ${plural(overdue, ["просрочена", "просрочены", "просрочено"])}`);
+  }
+  parts.push(`${done} ${plural(done, ["выполнена", "выполнены", "выполнено"])}`);
+  return parts.join(" · ");
+}
 
 function countFilledFilters(filters) {
   return Object.values(filters).filter((value) => value !== "").length;
@@ -432,7 +448,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Задачи"
-        subtitle="Управление списком, поиск, сортировка и фильтрация"
+        subtitle={loading ? "Загрузка…" : formatSummary(allTasks)}
         actions={
           <>
             <ImportExportMenu
