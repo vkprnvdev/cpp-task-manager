@@ -1,0 +1,488 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ClipboardList, Plus, SearchX, X } from 'lucide-react'
+import {
+  createTask,
+  deleteTask,
+  exportTasks,
+  filterTasks,
+  getSortedTasks,
+  getTaskById,
+  getTasks,
+  getTopNTasks,
+  importTasks,
+  searchTasks,
+  updateTask,
+} from '../api/tasks.js'
+import EmptyState from '../components/EmptyState.jsx'
+import PageHeader from '../components/PageHeader.jsx'
+import ImportExportMenu from '../components/tasks/ImportExportMenu.jsx'
+import TaskFilterPanel from '../components/tasks/TaskFilterPanel.jsx'
+import TaskModal from '../components/tasks/TaskModal.jsx'
+import TaskRow from '../components/tasks/TaskRow.jsx'
+import TaskToolbar from '../components/tasks/TaskToolbar.jsx'
+
+const EMPTY_FILTERS = {
+  status: '',
+  minPriority: '',
+  maxPriority: '',
+  deadlineFrom: '',
+  deadlineTo: '',
+  tag: '',
+}
+
+const DEFAULT_SORT = {
+  method: 'quick',
+  field: 'priority',
+  direction: 'desc',
+}
+
+const FIELD_LABELS = {
+  priority: 'приоритету',
+  deadline: 'дедлайну',
+  name: 'названию',
+}
+
+const METHOD_LABELS = {
+  quick: 'Quick Sort',
+  merge: 'Merge Sort',
+  insertion: 'Insertion Sort',
+}
+
+function countFilledFilters(filters) {
+  return Object.values(filters).filter((value) => value !== '').length
+}
+
+function formatModeBanner(viewMode, sortConfig, activeSearch, appliedFilters, topNConfig) {
+  if (viewMode === 'sorted') {
+    const dir = sortConfig.direction === 'asc' ? 'возр.' : 'убыв.'
+    return `Сортировка: по ${FIELD_LABELS[sortConfig.field]} (${dir}) · ${METHOD_LABELS[sortConfig.method]}`
+  }
+  if (viewMode === 'search') {
+    return `Поиск по названию: «${activeSearch.value}»`
+  }
+  if (viewMode === 'by-id') {
+    return `Поиск по ID: #${activeSearch.value}`
+  }
+  if (viewMode === 'filter') {
+    const count = countFilledFilters(appliedFilters)
+    return count > 0
+      ? `Фильтры: активных условий — ${count}`
+      : 'Фильтры: без ограничений'
+  }
+  if (viewMode === 'top-n') {
+    const method = topNConfig.method === 'bst' ? 'BST' : 'Sort'
+    return `Топ-${topNConfig.n} задач · метод ${method}`
+  }
+  return ''
+}
+
+export default function TasksPage({ showToast, onActiveCountSync }) {
+  const [tasks, setTasks] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [viewMode, setViewMode] = useState('all')
+
+  const [searchMode, setSearchMode] = useState('name')
+  const [searchValue, setSearchValue] = useState('')
+  const [activeSearch, setActiveSearch] = useState({ mode: 'name', value: '' })
+
+  const [sortConfig, setSortConfig] = useState(DEFAULT_SORT)
+
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
+  const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS)
+
+  const [topNOpen, setTopNOpen] = useState(false)
+  const [topNConfig, setTopNConfig] = useState({ n: 5, method: 'sort' })
+
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editingTask, setEditingTask] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  const fetchByMode = useCallback(
+    async (mode, params = {}) => {
+      setLoading(true)
+      try {
+        if (mode === 'all') {
+          const data = await getTasks()
+          setTasks(data)
+          onActiveCountSync(data.filter((task) => !task.status).length)
+        } else if (mode === 'sorted') {
+          const data = await getSortedTasks(params.sort)
+          setTasks(data)
+        } else if (mode === 'search') {
+          const data = await searchTasks(params.query)
+          setTasks(data)
+        } else if (mode === 'by-id') {
+          const found = await getTaskById(Number(params.id))
+          setTasks(found ? [found] : [])
+        } else if (mode === 'filter') {
+          const data = await filterTasks(params.filters)
+          setTasks(data)
+        } else if (mode === 'top-n') {
+          const data = await getTopNTasks(params.topN.n, params.topN.method)
+          setTasks(data)
+        }
+      } catch (err) {
+        showToast(err.message || 'Ошибка загрузки задач', 'error')
+      } finally {
+        setLoading(false)
+      }
+    },
+    [onActiveCountSync, showToast],
+  )
+
+  useEffect(() => {
+    let active = true
+    getTasks()
+      .then((data) => {
+        if (!active) return
+        setTasks(data)
+        onActiveCountSync(data.filter((task) => !task.status).length)
+      })
+      .catch((err) => {
+        if (active) showToast(err.message || 'Ошибка загрузки задач', 'error')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [onActiveCountSync, showToast])
+
+  const refreshCurrentView = async () => {
+    if (viewMode === 'all') {
+      await fetchByMode('all')
+      return
+    }
+    if (viewMode === 'sorted') {
+      await fetchByMode('sorted', { sort: sortConfig })
+    } else if (viewMode === 'search') {
+      await fetchByMode('search', { query: activeSearch.value })
+    } else if (viewMode === 'by-id') {
+      await fetchByMode('by-id', { id: activeSearch.value })
+    } else if (viewMode === 'filter') {
+      await fetchByMode('filter', { filters: appliedFilters })
+    } else if (viewMode === 'top-n') {
+      await fetchByMode('top-n', { topN: topNConfig })
+    }
+    onActiveCountSync()
+  }
+
+  const resetToAll = () => {
+    setViewMode('all')
+    setSearchValue('')
+    setActiveSearch({ mode: 'name', value: '' })
+    setFilters(EMPTY_FILTERS)
+    setAppliedFilters(EMPTY_FILTERS)
+    fetchByMode('all')
+  }
+
+  const handleSearchValueChange = (value) => {
+    setSearchValue(value)
+    if (value === '' && (viewMode === 'search' || viewMode === 'by-id')) {
+      setViewMode('all')
+      setActiveSearch({ mode: searchMode, value: '' })
+      fetchByMode('all')
+    }
+  }
+
+  const handleSearchSubmit = () => {
+    const trimmed = searchValue.trim()
+    if (!trimmed) {
+      if (viewMode === 'search' || viewMode === 'by-id') {
+        resetToAll()
+      }
+      return
+    }
+
+    if (searchMode === 'id') {
+      const id = Number(trimmed)
+      if (!Number.isInteger(id) || id < 1) {
+        showToast('Введите положительный ID задачи', 'error')
+        return
+      }
+      setViewMode('by-id')
+      setActiveSearch({ mode: 'id', value: String(id) })
+      fetchByMode('by-id', { id })
+    } else {
+      setViewMode('search')
+      setActiveSearch({ mode: 'name', value: trimmed })
+      fetchByMode('search', { query: trimmed })
+    }
+  }
+
+  const handleSearchClear = () => {
+    setSearchValue('')
+    if (viewMode === 'search' || viewMode === 'by-id') {
+      setViewMode('all')
+      setActiveSearch({ mode: searchMode, value: '' })
+      fetchByMode('all')
+    }
+  }
+
+  const handleApplySort = (nextSort) => {
+    setSortConfig(nextSort)
+    setViewMode('sorted')
+    fetchByMode('sorted', { sort: nextSort })
+  }
+
+  const handleApplyFilter = () => {
+    const nextFilters = { ...filters, tag: filters.tag.trim() }
+    setFilters(nextFilters)
+    setAppliedFilters(nextFilters)
+    setViewMode('filter')
+    fetchByMode('filter', { filters: nextFilters })
+  }
+
+  const handleResetFilter = () => {
+    setFilters(EMPTY_FILTERS)
+    setAppliedFilters(EMPTY_FILTERS)
+    if (viewMode === 'filter') {
+      setViewMode('all')
+      fetchByMode('all')
+    }
+  }
+
+  const handleApplyTopN = (n, method) => {
+    const nextTopN = { n, method }
+    setTopNConfig(nextTopN)
+    setViewMode('top-n')
+    fetchByMode('top-n', { topN: nextTopN })
+  }
+
+  const openCreateModal = () => {
+    setEditingTask(null)
+    setModalOpen(true)
+  }
+
+  const openEditModal = (task) => {
+    setEditingTask(task)
+    setModalOpen(true)
+  }
+
+  const handleSaveTask = async (payload) => {
+    setSubmitting(true)
+    try {
+      if (editingTask) {
+        await updateTask(editingTask.id, payload)
+        showToast('Задача обновлена', 'success')
+      } else {
+        await createTask(payload)
+        showToast('Задача создана', 'success')
+      }
+      setModalOpen(false)
+      await refreshCurrentView()
+    } catch (err) {
+      showToast(err.message || 'Ошибка сохранения', 'error')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleToggleStatus = async (task) => {
+    try {
+      await updateTask(task.id, { ...task, status: !task.status })
+      await refreshCurrentView()
+    } catch (err) {
+      showToast(err.message || 'Ошибка обновления', 'error')
+    }
+  }
+
+  const handleDeleteTask = async (id) => {
+    if (!window.confirm('Удалить задачу?')) return
+    try {
+      await deleteTask(id)
+      showToast('Задача удалена', 'success')
+      await refreshCurrentView()
+    } catch (err) {
+      showToast(err.message || 'Ошибка удаления', 'error')
+    }
+  }
+
+  const handleImport = async (file) => {
+    setImporting(true)
+    try {
+      const content = await file.text()
+      const isJson = file.name.toLowerCase().endsWith('.json')
+      const format = isJson ? 'json' : 'csv'
+      await importTasks(format, content)
+      showToast(`${format.toUpperCase()} импортирован`, 'success')
+      resetToAll()
+    } catch (err) {
+      showToast(err.message || 'Ошибка импорта', 'error')
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const handleExport = async (format) => {
+    setExporting(true)
+    try {
+      await exportTasks(format)
+    } catch (err) {
+      showToast(err.message || 'Ошибка экспорта', 'error')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const activeFilterCount =
+    viewMode === 'filter' ? countFilledFilters(appliedFilters) : 0
+  const modeLabel = formatModeBanner(
+    viewMode,
+    sortConfig,
+    activeSearch,
+    appliedFilters,
+    topNConfig,
+  )
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Задачи"
+        subtitle="Управление списком, поиск, сортировка и фильтрация"
+        actions={
+          <>
+            <ImportExportMenu
+              onImport={handleImport}
+              onExport={handleExport}
+              importing={importing}
+              exporting={exporting}
+            />
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-sm font-medium bg-accent text-white hover:bg-accent-hover transition-colors"
+            >
+              <Plus size={16} aria-hidden="true" />
+              <span>Добавить задачу</span>
+            </button>
+          </>
+        }
+      />
+
+      <TaskToolbar
+        searchMode={searchMode}
+        searchValue={searchValue}
+        onSearchModeChange={setSearchMode}
+        onSearchValueChange={handleSearchValueChange}
+        onSearchSubmit={handleSearchSubmit}
+        onSearchClear={handleSearchClear}
+        sortConfig={sortConfig}
+        isSortActive={viewMode === 'sorted'}
+        onApplySort={handleApplySort}
+        onResetSort={resetToAll}
+        filterOpen={filterOpen}
+        activeFilterCount={activeFilterCount}
+        onToggleFilter={() => setFilterOpen((prev) => !prev)}
+        topNOpen={topNOpen}
+        isTopNActive={viewMode === 'top-n'}
+        topNConfig={topNConfig}
+        onToggleTopN={() => setTopNOpen((prev) => !prev)}
+        onApplyTopN={handleApplyTopN}
+      />
+
+      {filterOpen && (
+        <TaskFilterPanel
+          filters={filters}
+          onChange={setFilters}
+          onApply={handleApplyFilter}
+          onReset={handleResetFilter}
+          loading={loading}
+        />
+      )}
+
+      {viewMode !== 'all' && (
+        <div className="bg-sidebar border border-border rounded-lg px-3.5 py-2 flex items-center justify-between gap-3 text-sm">
+          <span className="text-ink-muted">{modeLabel}</span>
+          <button
+            type="button"
+            onClick={resetToAll}
+            className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:text-accent-hover shrink-0"
+          >
+            <X size={13} aria-hidden="true" />
+            <span>Сбросить</span>
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="bg-surface border border-border rounded-xl py-12 text-center text-sm text-ink-muted">
+          Загрузка задач…
+        </div>
+      ) : tasks.length === 0 ? (
+        viewMode === 'by-id' ? (
+          <EmptyState
+            icon={SearchX}
+            title={`Задача с ID ${activeSearch.value} не найдена`}
+            description="Проверьте номер ID или вернитесь к полному списку задач."
+            action={
+              <button
+                type="button"
+                onClick={resetToAll}
+                className="h-8 px-3 rounded-lg text-sm font-medium bg-surface border border-border text-ink hover:bg-surface-soft transition-colors"
+              >
+                Показать все задачи
+              </button>
+            }
+          />
+        ) : viewMode !== 'all' ? (
+          <EmptyState
+            icon={SearchX}
+            title="Ничего не найдено"
+            description="Попробуйте изменить условия поиска или сбросить активный режим."
+            action={
+              <button
+                type="button"
+                onClick={resetToAll}
+                className="h-8 px-3 rounded-lg text-sm font-medium bg-surface border border-border text-ink hover:bg-surface-soft transition-colors"
+              >
+                Сбросить
+              </button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon={ClipboardList}
+            title="Пока нет задач"
+            description="Создайте первую задачу или импортируйте список из JSON/CSV."
+            action={
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-sm font-medium bg-accent text-white hover:bg-accent-hover transition-colors"
+              >
+                <Plus size={16} aria-hidden="true" />
+                <span>Добавить задачу</span>
+              </button>
+            }
+          />
+        )
+      ) : (
+        <div className="bg-surface border border-border rounded-xl overflow-hidden">
+          {tasks.map((task, index) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              rank={viewMode === 'top-n' ? index + 1 : undefined}
+              onToggleStatus={handleToggleStatus}
+              onEdit={openEditModal}
+              onDelete={handleDeleteTask}
+            />
+          ))}
+        </div>
+      )}
+
+      <TaskModal
+        open={modalOpen}
+        task={editingTask}
+        submitting={submitting}
+        onClose={() => setModalOpen(false)}
+        onSubmit={handleSaveTask}
+      />
+    </div>
+  )
+}
