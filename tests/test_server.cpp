@@ -3,6 +3,8 @@
 #include "TaskManager.h"
 #include <chrono>
 #include <doctest/doctest.h>
+#include <filesystem>
+#include <fstream>
 #include <httplib.h>
 #include <thread>
 
@@ -801,4 +803,157 @@ TEST_CASE("Server: strict query parameter validation returns 400")
 
     server.stop();
     serverThread.join();
+}
+
+// ==================== Saving data to files ====================
+
+namespace
+{
+std::filesystem::path freshDataDir(const std::string &name)
+{
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("task_manager_test_" + name);
+    std::filesystem::remove_all(dir);
+    return dir;
+}
+
+void writeText(const std::filesystem::path &path, const std::string &content)
+{
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path) << content;
+}
+
+nlohmann::json readJson(const std::filesystem::path &path)
+{
+    std::ifstream file(path);
+    return nlohmann::json::parse(file);
+}
+} // namespace
+
+TEST_CASE("Server: задачи и связи сохраняются в файлы и загружаются обратно")
+{
+    const std::filesystem::path dir = freshDataDir("roundtrip");
+    std::string errorMsg;
+    {
+        TaskManager tm;
+        DependencyGraph dg;
+        Task wheels;
+        wheels.name = "Купить колёса";
+        wheels.priority = 5;
+        wheels.deadline = "2026-12-20";
+        wheels.tags = {"car"};
+        Task car;
+        car.name = "Собрать машину";
+        car.priority = 8;
+        car.deadline = "2026-12-25";
+        REQUIRE(tm.addTask(wheels, errorMsg));
+        REQUIRE(tm.addTask(car, errorMsg));
+        REQUIRE(dg.addDependency(2, 1));
+
+        Server server(tm, dg, dir.string());
+        REQUIRE(server.saveData(errorMsg));
+    }
+
+    CHECK(std::filesystem::exists(dir / "tasks.json"));
+    CHECK(std::filesystem::exists(dir / "dependencies.json"));
+
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg, dir.string());
+    REQUIRE(server.loadData(errorMsg));
+
+    REQUIRE(tm.getAllTasks().size() == 2);
+    REQUIRE(tm.getTaskById(1) != nullptr);
+    CHECK(tm.getTaskById(1)->name == "Купить колёса");
+    CHECK(tm.getTaskById(1)->tags == std::vector<std::string>{"car"});
+    CHECK(tm.getTaskById(2)->name == "Собрать машину");
+
+    const auto &adj = dg.getAdjacencyList();
+    REQUIRE(adj.count(1) == 1);
+    CHECK(adj.at(1) == std::vector<int>{2});
+
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Server: изменения через API сразу записываются на диск")
+{
+    const std::filesystem::path dir = freshDataDir("api");
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg, dir.string());
+
+    std::thread serverThread([&server]() { server.start(18097); });
+    waitForServer(18097);
+    httplib::Client cli("127.0.0.1", 18097);
+
+    auto first = cli.Post("/api/tasks", R"({"name":"Купить колёса","priority":5,"deadline":"2026-12-20"})",
+                          "application/json");
+    auto second = cli.Post("/api/tasks", R"({"name":"Собрать машину","priority":8,"deadline":"2026-12-25"})",
+                           "application/json");
+    REQUIRE(first);
+    REQUIRE(second);
+    CHECK(first->status == 201);
+    CHECK(second->status == 201);
+    CHECK(readJson(dir / "tasks.json").size() == 2);
+
+    auto dep = cli.Post("/api/dependencies", R"({"taskId":2,"dependsOnId":1})", "application/json");
+    REQUIRE(dep);
+    CHECK(dep->status == 200);
+    const nlohmann::json edges = readJson(dir / "dependencies.json");
+    REQUIRE(edges.size() == 1);
+    CHECK(edges[0]["taskId"] == 2);
+    CHECK(edges[0]["dependsOnId"] == 1);
+
+    auto removed = cli.Delete("/api/tasks/1");
+    REQUIRE(removed);
+    CHECK(removed->status == 204);
+    CHECK(readJson(dir / "tasks.json").size() == 1);
+    CHECK(readJson(dir / "dependencies.json").empty());
+
+    server.stop();
+    serverThread.join();
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Server: испорченный файл задач не загружается")
+{
+    const std::filesystem::path dir = freshDataDir("broken");
+    writeText(dir / "tasks.json", "{ not json");
+
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg, dir.string());
+    std::string errorMsg;
+    CHECK_FALSE(server.loadData(errorMsg));
+    CHECK(errorMsg.find("tasks.json") != std::string::npos);
+
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Server: связь с несуществующей задачей пропускается при загрузке")
+{
+    const std::filesystem::path dir = freshDataDir("missing_task");
+    writeText(dir / "tasks.json",
+              R"([{"id":1,"name":"Купить колёса","priority":5,"status":false,"deadline":"2026-12-20","tags":[]}])");
+    writeText(dir / "dependencies.json", R"([{"taskId":1,"dependsOnId":99}])");
+
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg, dir.string());
+    std::string errorMsg;
+    REQUIRE(server.loadData(errorMsg));
+    CHECK(tm.getAllTasks().size() == 1);
+    CHECK(dg.getAdjacencyList().empty());
+
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Server: без папки данных ничего не сохраняется и не загружается")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+    std::string errorMsg;
+    CHECK(server.loadData(errorMsg));
+    CHECK(server.saveData(errorMsg));
+    CHECK(tm.getAllTasks().empty());
 }
