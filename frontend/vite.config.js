@@ -6,6 +6,8 @@ export default defineConfig({
   server: {
     port: 5173,
     host: '0.0.0.0',
+    // Lets a phone open the dev site by the computer's name (mac.local), which survives a new IP
+    allowedHosts: ['.local'],
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8080',
