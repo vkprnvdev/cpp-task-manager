@@ -1,0 +1,102 @@
+[
+  {
+    "dependsOnId": 1,
+    "taskId": 2
+  },
+  {
+    "dependsOnId": 2,
+    "taskId": 3
+  },
+  {
+    "dependsOnId": 2,
+    "taskId": 4
+  },
+  {
+    "dependsOnId": 2,
+    "taskId": 5
+  },
+  {
+    "dependsOnId": 2,
+    "taskId": 7
+  },
+  {
+    "dependsOnId": 3,
+    "taskId": 6
+  },
+  {
+    "dependsOnId": 4,
+    "taskId": 6
+  },
+  {
+    "dependsOnId": 4,
+    "taskId": 10
+  },
+  {
+    "dependsOnId": 5,
+    "taskId": 6
+  },
+  {
+    "dependsOnId": 6,
+    "taskId": 8
+  },
+  {
+    "dependsOnId": 6,
+    "taskId": 9
+  },
+  {
+    "dependsOnId": 7,
+    "taskId": 8
+  },
+  {
+    "dependsOnId": 8,
+    "taskId": 13
+  },
+  {
+    "dependsOnId": 9,
+    "taskId": 14
+  },
+  {
+    "dependsOnId": 10,
+    "taskId": 11
+  },
+  {
+    "dependsOnId": 11,
+    "taskId": 12
+  },
+  {
+    "dependsOnId": 12,
+    "taskId": 14
+  },
+  {
+    "dependsOnId": 13,
+    "taskId": 14
+  },
+  {
+    "dependsOnId": 14,
+    "taskId": 15
+  },
+  {
+    "dependsOnId": 15,
+    "taskId": 16
+  },
+  {
+    "dependsOnId": 16,
+    "taskId": 17
+  },
+  {
+    "dependsOnId": 17,
+    "taskId": 18
+  },
+  {
+    "dependsOnId": 18,
+    "taskId": 19
+  },
+  {
+    "dependsOnId": 20,
+    "taskId": 21
+  },
+  {
+    "dependsOnId": 21,
+    "taskId": 22
+  }
+]
