@@ -5,17 +5,63 @@
 #include <cctype>
 #include <chrono>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 #include <httplib.h>
 #include <iomanip>
 #include <iostream>
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace
 {
 std::mutex logMutex;
+
+// The adjacency list stores prerequisite -> dependent tasks; outside the server an edge is {taskId, dependsOnId}
+nlohmann::json edgesToJson(const DependencyGraph &graph)
+{
+    nlohmann::json edges = nlohmann::json::array();
+    for (const auto &entry : graph.getAdjacencyList())
+    {
+        for (int dependent : entry.second)
+        {
+            edges.push_back({{"taskId", dependent}, {"dependsOnId", entry.first}});
+        }
+    }
+    return edges;
+}
+
+// Write next to the target and then rename: a crash in the middle of writing leaves the old file intact
+bool writeFileAtomically(const std::filesystem::path &path, const std::string &content, std::string &errorMsg)
+{
+    const std::filesystem::path tmpPath = path.string() + ".tmp";
+    {
+        std::ofstream file(tmpPath);
+        if (!file.is_open())
+        {
+            errorMsg = "Cannot open file for writing: " + tmpPath.string();
+            return false;
+        }
+        file << content << '\n';
+        if (!file.good())
+        {
+            errorMsg = "Failed while writing file: " + tmpPath.string();
+            return false;
+        }
+    }
+
+    std::error_code ec;
+    std::filesystem::rename(tmpPath, path, ec);
+    if (ec)
+    {
+        errorMsg = "Cannot replace " + path.string() + ": " + ec.message();
+        return false;
+    }
+    return true;
+}
 
 bool parseIntStrict(const std::string &raw, int &outValue)
 {
@@ -50,8 +96,112 @@ bool parseIntStrict(const std::string &raw, int &outValue)
 }
 } // namespace
 
-Server::Server(TaskManager &tm, DependencyGraph &dg) : taskManager(tm), graph(dg)
+Server::Server(TaskManager &tm, DependencyGraph &dg, std::string dataDir)
+    : taskManager(tm), graph(dg), dataDir_(std::move(dataDir))
 {
+}
+
+bool Server::saveData(std::string &errorMsg) const
+{
+    if (dataDir_.empty())
+    {
+        return true;
+    }
+
+    const std::filesystem::path dir(dataDir_);
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    if (ec)
+    {
+        errorMsg = "Cannot create data directory " + dir.string() + ": " + ec.message();
+        return false;
+    }
+
+    return writeFileAtomically(dir / "tasks.json", taskManager.exportToJSONString(2), errorMsg) &&
+           writeFileAtomically(dir / "dependencies.json", edgesToJson(graph).dump(2), errorMsg);
+}
+
+bool Server::loadData(std::string &errorMsg)
+{
+    if (dataDir_.empty())
+    {
+        return true;
+    }
+
+    const std::filesystem::path tasksPath = std::filesystem::path(dataDir_) / "tasks.json";
+    const std::filesystem::path depsPath = std::filesystem::path(dataDir_) / "dependencies.json";
+
+    // No files yet is a normal first start
+    if (std::filesystem::exists(tasksPath) && !taskManager.loadFromJSON(tasksPath.string(), errorMsg))
+    {
+        errorMsg = tasksPath.string() + ": " + errorMsg;
+        return false;
+    }
+
+    if (!std::filesystem::exists(depsPath))
+    {
+        return true;
+    }
+
+    std::ifstream file(depsPath);
+    nlohmann::json edges;
+    try
+    {
+        file >> edges;
+    }
+    catch (const nlohmann::json::exception &e)
+    {
+        errorMsg = depsPath.string() + ": invalid JSON: " + e.what();
+        return false;
+    }
+    if (!edges.is_array())
+    {
+        errorMsg = depsPath.string() + ": root must be an array of {taskId, dependsOnId}";
+        return false;
+    }
+
+    for (const auto &edge : edges)
+    {
+        if (!edge.is_object() || !edge.contains("taskId") || !edge.contains("dependsOnId") ||
+            !edge["taskId"].is_number_integer() || !edge["dependsOnId"].is_number_integer())
+        {
+            errorMsg = depsPath.string() + ": every item must be {taskId, dependsOnId} with integer IDs";
+            return false;
+        }
+
+        const int taskId = edge["taskId"].get<int>();
+        const int dependsOnId = edge["dependsOnId"].get<int>();
+
+        // A broken link should not cost the user all of their tasks, so it is skipped with a warning
+        if (!taskManager.getTaskById(taskId) || !taskManager.getTaskById(dependsOnId) ||
+            !graph.addDependency(taskId, dependsOnId))
+        {
+            std::cerr << "Skipped dependency " << dependsOnId << " -> " << taskId << " from " << depsPath.string()
+                      << std::endl;
+            continue;
+        }
+        if (graph.hasCycleDFS())
+        {
+            graph.removeDependency(taskId, dependsOnId);
+            std::cerr << "Skipped dependency " << dependsOnId << " -> " << taskId << ": it creates a cycle"
+                      << std::endl;
+        }
+    }
+
+    errorMsg.clear();
+    return true;
+}
+
+void Server::persist(httplib::Response &res) const
+{
+    std::string errorMsg;
+    if (!saveData(errorMsg))
+    {
+        std::cerr << "Failed to save data: " << errorMsg << std::endl;
+        res.status = 500;
+        res.set_content(nlohmann::json({{"error", "Change applied but not saved to disk: " + errorMsg}}).dump(),
+                        "application/json");
+    }
 }
 
 static std::string nowStr()
@@ -136,6 +286,7 @@ void Server::start(int port)
                 task.id = assignedId;
                 res.status = 201;
                 res.set_content(nlohmann::json(task).dump(), "application/json");
+                persist(res);
             }
             else
             {
@@ -178,6 +329,7 @@ void Server::start(int port)
                 if (saved)
                 {
                     res.set_content(nlohmann::json(*saved).dump(), "application/json");
+                    persist(res);
                 }
                 else
                 {
@@ -208,6 +360,7 @@ void Server::start(int port)
             {
                 graph.removeTask(id);
                 res.status = 204;
+                persist(res);
             }
             else
             {
@@ -257,6 +410,7 @@ void Server::start(int port)
                     nlohmann::json({{"status", "ok"}, {"count", static_cast<int>(taskManager.getAllTasks().size())}})
                         .dump(),
                     "application/json");
+                persist(res);
             }
             else
             {
@@ -598,16 +752,7 @@ void Server::start(int port)
     // ==================== Dependency Graph ====================
     svr->Get("/api/dependencies", [this](const httplib::Request &, httplib::Response &res) {
         std::lock_guard<std::mutex> lock(mutex_);
-        const auto &adj = graph.getAdjacencyList();
-        nlohmann::json edges = nlohmann::json::array();
-        for (const auto &entry : adj)
-        {
-            for (int dep : entry.second)
-            {
-                edges.push_back({{"taskId", dep}, {"dependsOnId", entry.first}});
-            }
-        }
-        res.set_content(edges.dump(), "application/json");
+        res.set_content(edgesToJson(graph).dump(), "application/json");
     });
 
     svr->Post("/api/dependencies", [this](const httplib::Request &req, httplib::Response &res) {
@@ -653,6 +798,7 @@ void Server::start(int port)
             }
 
             res.set_content(nlohmann::json({{"status", "ok"}}).dump(), "application/json");
+            persist(res);
         }
         catch (const std::exception &e)
         {
@@ -698,6 +844,7 @@ void Server::start(int port)
             if (graph.removeDependency(taskId, dependsOnId))
             {
                 res.set_content(nlohmann::json({{"status", "ok"}}).dump(), "application/json");
+                persist(res);
             }
             else
             {

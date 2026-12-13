@@ -66,3 +66,6 @@ compile_commands.json
 *~
 .DS_Store
 Thumbs.db
+
+# Local task data of the running server
+data/

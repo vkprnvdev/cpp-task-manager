@@ -96,6 +96,8 @@ cmake --build build --parallel
 - Windows (MSVC): `.\build\Release\task_server.exe`
 - Windows (MinGW): `./build/task_server.exe`
 
+Задачи и зависимости сохраняются в папку `data/` (`tasks.json`, `dependencies.json`) в каталоге, из которого запущен сервер, и загружаются при следующем запуске. Папка не попадает в git.
+
 **Терминал 2 — React фронтенд (`http://localhost:5173`, одинаково на всех ОС):**
 ```bash
 cd frontend
