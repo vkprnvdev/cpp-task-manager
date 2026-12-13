@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ClipboardList, Plus, SearchX, X } from "lucide-react";
-import { getDependencies } from "../api/planning.js";
+import { getDependencies, getRecommendations } from "../api/planning.js";
 import {
   createTask,
   deleteTask,
@@ -15,12 +15,15 @@ import {
   updateTask,
 } from "../api/tasks.js";
 import EmptyState from "../components/EmptyState.jsx";
+import NextTaskCard from "../components/tasks/NextTaskCard.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import ImportExportMenu from "../components/tasks/ImportExportMenu.jsx";
 import TaskFilterPanel from "../components/tasks/TaskFilterPanel.jsx";
 import TaskModal from "../components/tasks/TaskModal.jsx";
 import TaskRow from "../components/tasks/TaskRow.jsx";
 import TaskToolbar from "../components/tasks/TaskToolbar.jsx";
+import { isOverdue } from "../utils/formatDate.js";
+import { plural } from "../utils/plural.js";
 
 const EMPTY_FILTERS = {
   status: "",
@@ -44,10 +47,24 @@ const FIELD_LABELS = {
 };
 
 const METHOD_LABELS = {
-  quick: "Quick Sort",
-  merge: "Merge Sort",
-  insertion: "Insertion Sort",
+  quick: "быстрая (Quick Sort)",
+  merge: "слиянием (Merge Sort)",
+  insertion: "вставками (Insertion Sort)",
 };
+
+// Counts come from the full list, not the filtered view, so the header always describes all tasks
+function formatSummary(tasks) {
+  if (tasks.length === 0) return "Пока нет задач";
+  const active = tasks.filter((task) => !task.status).length;
+  const overdue = tasks.filter((task) => isOverdue(task.deadline, task.status)).length;
+  const done = tasks.length - active;
+  const parts = [`${active} ${plural(active, ["активная", "активные", "активных"])}`];
+  if (overdue > 0) {
+    parts.push(`${overdue} ${plural(overdue, ["просрочена", "просрочены", "просрочено"])}`);
+  }
+  parts.push(`${done} ${plural(done, ["выполнена", "выполнены", "выполнено"])}`);
+  return parts.join(" · ");
+}
 
 function countFilledFilters(filters) {
   return Object.values(filters).filter((value) => value !== "").length;
@@ -73,12 +90,13 @@ function formatModeBanner(
   if (viewMode === "filter") {
     const count = countFilledFilters(appliedFilters);
     return count > 0
-      ? `Фильтры: активных условий — ${count}`
+      ? `Фильтры: ${count} ${plural(count, ["условие", "условия", "условий"])}`
       : "Фильтры: без ограничений";
   }
   if (viewMode === "top-n") {
-    const method = topNConfig.method === "bst" ? "BST" : "Sort";
-    return `Топ-${topNConfig.n} задач · метод ${method}`;
+    const method =
+      topNConfig.method === "bst" ? "дерево поиска (BST)" : "полная сортировка (Sort)";
+    return `Топ-${topNConfig.n} задач · ${method}`;
   }
   return "";
 }
@@ -87,6 +105,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
   const [tasks, setTasks] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
   const [edges, setEdges] = useState([]);
+  const [plan, setPlan] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("all");
 
@@ -145,12 +164,13 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getTasks(), getDependencies()])
-      .then(([data, dependencyEdges]) => {
+    Promise.all([getTasks(), getDependencies(), getRecommendations()])
+      .then(([data, dependencyEdges, recommended]) => {
         if (!active) return;
         setTasks(data);
         setAllTasks(data);
         setEdges(dependencyEdges);
+        setPlan(recommended);
         onActiveCountSync(data.filter((task) => !task.status).length);
       })
       .catch((err) => {
@@ -177,18 +197,41 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
     return map;
   }, [allTasks, edges]);
 
-  const confirmCompleteIfBlocked = (task) => {
+  // По ТЗ задачу нельзя выполнить раньше тех, от которых она зависит
+  const canComplete = (task) => {
     const blocking = blockingByTask.get(task.id) || [];
     if (blocking.length === 0) return true;
     const list = blocking
       .map((item) => `#${item.id} «${item.name}»`)
       .join(", ");
-    return window.confirm(
-      `Задача «${task.name}» зависит от невыполненных задач (${list}). Всё равно отметить выполненной?`,
-    );
+    showToast(`Сначала выполните: ${list}`, "error");
+    return false;
   };
 
+  // Обратный случай: нельзя снять отметку с задачи, от которой зависит уже выполненная
+  const canReopen = (task) => {
+    const tasksById = new Map(allTasks.map((item) => [item.id, item]));
+    const doneDependents = edges
+      .filter((edge) => edge.dependsOnId === task.id)
+      .map((edge) => tasksById.get(edge.taskId))
+      .filter((item) => item && item.status);
+    if (doneDependents.length === 0) return true;
+    const list = doneDependents
+      .map((item) => `#${item.id} «${item.name}»`)
+      .join(", ");
+    showToast(`Сначала снимите отметку с: ${list}`, "error");
+    return false;
+  };
+
+  const reloadPlan = () =>
+    getRecommendations()
+      .then(setPlan)
+      .catch(() => {});
+
+  const nextTask = plan.find((task) => !task.status);
+
   const refreshCurrentView = async (reloadEdges = false) => {
+    reloadPlan();
     if (viewMode === "all") {
       await fetchByMode("all");
     } else {
@@ -336,7 +379,10 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
 
   const handleSaveTask = async (payload) => {
     if (editingTask && !editingTask.status && payload.status) {
-      if (!confirmCompleteIfBlocked(editingTask)) return;
+      if (!canComplete(editingTask)) return;
+    }
+    if (editingTask && editingTask.status && !payload.status) {
+      if (!canReopen(editingTask)) return;
     }
     setSubmitting(true);
     try {
@@ -357,7 +403,8 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
   };
 
   const handleToggleStatus = async (task) => {
-    if (!task.status && !confirmCompleteIfBlocked(task)) return;
+    if (!task.status && !canComplete(task)) return;
+    if (task.status && !canReopen(task)) return;
     try {
       await updateTask(task.id, { ...task, status: !task.status });
       await refreshCurrentView();
@@ -367,7 +414,15 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
   };
 
   const handleDeleteTask = async (id) => {
-    if (!window.confirm("Удалить задачу?")) return;
+    const task = allTasks.find((item) => item.id === id);
+    const links = edges.filter((edge) => edge.taskId === id || edge.dependsOnId === id).length;
+    // The server removes the task's links together with it, so the user is warned up front
+    const question =
+      `Удалить задачу ${task ? `#${id} «${task.name}»` : `#${id}`}?` +
+      (links > 0
+        ? `\nСвязи с ней тоже удалятся: ${links} ${plural(links, ["связь", "связи", "связей"])}.`
+        : "");
+    if (!window.confirm(question)) return;
     try {
       await deleteTask(id);
       showToast("Задача удалена", "success");
@@ -387,6 +442,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
       showToast(`${format.toUpperCase()} импортирован`, "success");
       setEdges([]);
       resetToAll();
+      reloadPlan();
     } catch (err) {
       showToast(err.message || "Ошибка импорта", "error");
     } finally {
@@ -419,7 +475,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
     <div className="flex flex-col gap-5">
       <PageHeader
         title="Задачи"
-        subtitle="Управление списком, поиск, сортировка и фильтрация"
+        subtitle={loading ? "Загрузка…" : formatSummary(allTasks)}
         actions={
           <>
             <ImportExportMenu
@@ -483,6 +539,11 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
             <span>Сбросить</span>
           </button>
         </div>
+      )}
+
+      {/* The recommendation does not depend on how the list below is sorted or filtered */}
+      {!loading && (
+        <NextTaskCard task={nextTask} onComplete={handleToggleStatus} />
       )}
 
       {loading ? (
@@ -556,6 +617,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
       <TaskModal
         open={modalOpen}
         task={editingTask}
+        blockingTasks={editingTask ? blockingByTask.get(editingTask.id) || [] : []}
         submitting={submitting}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSaveTask}

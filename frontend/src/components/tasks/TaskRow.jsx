@@ -1,5 +1,5 @@
-import { Calendar, Check, Pencil, Trash2 } from "lucide-react";
-import { formatDate, isOverdue } from "../../utils/formatDate.js";
+import { Check, Lock, Pencil, Trash2 } from "lucide-react";
+import DeadlineLabel from "../DeadlineLabel.jsx";
 import PriorityBadge from "../PriorityBadge.jsx";
 
 export default function TaskRow({
@@ -10,11 +10,11 @@ export default function TaskRow({
   onEdit,
   onDelete,
 }) {
-  const overdue = isOverdue(task.deadline, task.status);
   const blockingLabel = blockingTasks.map((item) => `#${item.id}`).join(", ");
   const blockingTitle = blockingTasks
     .map((item) => `#${item.id} ${item.name}`)
     .join(", ");
+  const locked = !task.status && blockingTasks.length > 0;
 
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-4 py-3 border-b border-border last:border-b-0 hover:bg-surface-soft/55 transition-colors">
@@ -25,22 +25,35 @@ export default function TaskRow({
           </span>
         )}
 
-        <button
-          type="button"
-          role="checkbox"
-          aria-checked={task.status}
-          aria-label={
-            task.status ? "Отметить активной" : "Отметить выполненной"
-          }
-          onClick={() => onToggleStatus(task)}
-          className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 sm:mt-0 transition-colors ${
-            task.status
-              ? "bg-done border border-done text-white"
-              : "border-[1.5px] border-border-hover hover:border-accent text-transparent hover:text-accent/60"
-          }`}
-        >
-          <Check size={12} strokeWidth={2.5} aria-hidden="true" />
-        </button>
+        {locked ? (
+          <button
+            type="button"
+            aria-disabled="true"
+            aria-label={`Нельзя отметить: сначала выполните ${blockingLabel}`}
+            title={`Сначала выполните: ${blockingTitle}`}
+            onClick={() => onToggleStatus(task)}
+            className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 sm:mt-0 bg-surface-soft border border-border text-ink-subtle cursor-not-allowed"
+          >
+            <Lock size={11} strokeWidth={2.25} aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={task.status}
+            aria-label={
+              task.status ? "Отметить активной" : "Отметить выполненной"
+            }
+            onClick={() => onToggleStatus(task)}
+            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 mt-0.5 sm:mt-0 transition-colors ${
+              task.status
+                ? "bg-done border border-done text-white"
+                : "border-[1.5px] border-border-hover hover:border-accent text-transparent hover:text-accent/60"
+            }`}
+          >
+            <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+          </button>
+        )}
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
@@ -82,17 +95,9 @@ export default function TaskRow({
       </div>
 
       <div className="flex items-center justify-between sm:justify-end gap-3 pl-8 sm:pl-0 shrink-0">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <PriorityBadge priority={task.priority} />
-          <span
-            className={`inline-flex items-center gap-1 text-xs tabular-nums ${
-              overdue ? "text-priority-high font-medium" : "text-ink-muted"
-            }`}
-            title={overdue ? "Дедлайн просрочен" : "Дедлайн"}
-          >
-            <Calendar size={13} aria-hidden="true" />
-            <span>{formatDate(task.deadline)}</span>
-          </span>
+          <DeadlineLabel deadline={task.deadline} completed={task.status} />
         </div>
 
         <div className="flex items-center gap-1">
