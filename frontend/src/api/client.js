@@ -1,8 +1,10 @@
+import { translateError } from './errors.js'
+
 export const API_BASE = '/api'
 
 export async function getApiError(response, fallback = 'Ошибка запроса') {
   const payload = await response.json().catch(() => null)
-  return payload?.error || `${fallback} (HTTP ${response.status})`
+  return payload?.error ? translateError(payload.error) : `${fallback} (HTTP ${response.status})`
 }
 
 export async function requestJson(path, options) {
