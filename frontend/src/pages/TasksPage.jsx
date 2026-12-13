@@ -90,7 +90,7 @@ function formatModeBanner(
   if (viewMode === "filter") {
     const count = countFilledFilters(appliedFilters);
     return count > 0
-      ? `Фильтры: активных условий — ${count}`
+      ? `Фильтры: ${count} ${plural(count, ["условие", "условия", "условий"])}`
       : "Фильтры: без ограничений";
   }
   if (viewMode === "top-n") {
@@ -414,7 +414,15 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
   };
 
   const handleDeleteTask = async (id) => {
-    if (!window.confirm("Удалить задачу?")) return;
+    const task = allTasks.find((item) => item.id === id);
+    const links = edges.filter((edge) => edge.taskId === id || edge.dependsOnId === id).length;
+    // The server removes the task's links together with it, so the user is warned up front
+    const question =
+      `Удалить задачу ${task ? `#${id} «${task.name}»` : `#${id}`}?` +
+      (links > 0
+        ? `\nСвязи с ней тоже удалятся: ${links} ${plural(links, ["связь", "связи", "связей"])}.`
+        : "");
+    if (!window.confirm(question)) return;
     try {
       await deleteTask(id);
       showToast("Задача удалена", "success");

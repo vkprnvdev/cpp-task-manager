@@ -98,6 +98,11 @@ export default function DependenciesPage({ showToast }) {
   };
 
   const handleRemove = async (edge) => {
+    const label = (id) => {
+      const task = tasks.find((item) => item.id === id);
+      return task ? `#${id} «${task.name}»` : `#${id}`;
+    };
+    if (!window.confirm(`Удалить связь ${label(edge.dependsOnId)} → ${label(edge.taskId)}?`)) return;
     setError("");
     setSubmitting(true);
     try {
