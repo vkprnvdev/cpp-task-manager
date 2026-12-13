@@ -208,6 +208,21 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
     return false;
   };
 
+  // Обратный случай: нельзя снять отметку с задачи, от которой зависит уже выполненная
+  const canReopen = (task) => {
+    const tasksById = new Map(allTasks.map((item) => [item.id, item]));
+    const doneDependents = edges
+      .filter((edge) => edge.dependsOnId === task.id)
+      .map((edge) => tasksById.get(edge.taskId))
+      .filter((item) => item && item.status);
+    if (doneDependents.length === 0) return true;
+    const list = doneDependents
+      .map((item) => `#${item.id} «${item.name}»`)
+      .join(", ");
+    showToast(`Сначала снимите отметку с: ${list}`, "error");
+    return false;
+  };
+
   const reloadPlan = () =>
     getRecommendations()
       .then(setPlan)
@@ -366,6 +381,9 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
     if (editingTask && !editingTask.status && payload.status) {
       if (!canComplete(editingTask)) return;
     }
+    if (editingTask && editingTask.status && !payload.status) {
+      if (!canReopen(editingTask)) return;
+    }
     setSubmitting(true);
     try {
       if (editingTask) {
@@ -386,6 +404,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
 
   const handleToggleStatus = async (task) => {
     if (!task.status && !canComplete(task)) return;
+    if (task.status && !canReopen(task)) return;
     try {
       await updateTask(task.id, { ...task, status: !task.status });
       await refreshCurrentView();
