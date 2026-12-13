@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ClipboardList, Plus, SearchX, X } from "lucide-react";
-import { getDependencies } from "../api/planning.js";
+import { getDependencies, getRecommendations } from "../api/planning.js";
 import {
   createTask,
   deleteTask,
@@ -15,6 +15,7 @@ import {
   updateTask,
 } from "../api/tasks.js";
 import EmptyState from "../components/EmptyState.jsx";
+import NextTaskCard from "../components/tasks/NextTaskCard.jsx";
 import PageHeader from "../components/PageHeader.jsx";
 import ImportExportMenu from "../components/tasks/ImportExportMenu.jsx";
 import TaskFilterPanel from "../components/tasks/TaskFilterPanel.jsx";
@@ -88,6 +89,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
   const [tasks, setTasks] = useState([]);
   const [allTasks, setAllTasks] = useState([]);
   const [edges, setEdges] = useState([]);
+  const [plan, setPlan] = useState([]);
   const [loading, setLoading] = useState(true);
   const [viewMode, setViewMode] = useState("all");
 
@@ -146,12 +148,13 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getTasks(), getDependencies()])
-      .then(([data, dependencyEdges]) => {
+    Promise.all([getTasks(), getDependencies(), getRecommendations()])
+      .then(([data, dependencyEdges, recommended]) => {
         if (!active) return;
         setTasks(data);
         setAllTasks(data);
         setEdges(dependencyEdges);
+        setPlan(recommended);
         onActiveCountSync(data.filter((task) => !task.status).length);
       })
       .catch((err) => {
@@ -189,7 +192,15 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
     return false;
   };
 
+  const reloadPlan = () =>
+    getRecommendations()
+      .then(setPlan)
+      .catch(() => {});
+
+  const nextTask = plan.find((task) => !task.status);
+
   const refreshCurrentView = async (reloadEdges = false) => {
+    reloadPlan();
     if (viewMode === "all") {
       await fetchByMode("all");
     } else {
@@ -388,6 +399,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
       showToast(`${format.toUpperCase()} импортирован`, "success");
       setEdges([]);
       resetToAll();
+      reloadPlan();
     } catch (err) {
       showToast(err.message || "Ошибка импорта", "error");
     } finally {
@@ -484,6 +496,10 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
             <span>Сбросить</span>
           </button>
         </div>
+      )}
+
+      {!loading && viewMode === "all" && (
+        <NextTaskCard task={nextTask} onComplete={handleToggleStatus} />
       )}
 
       {loading ? (
