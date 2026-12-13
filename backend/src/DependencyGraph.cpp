@@ -8,10 +8,15 @@ constexpr int WHITE = 0; // ещё не посещали
 constexpr int GRAY = 1;  // сейчас в «текущем пути» — зашли, но не вышли
 constexpr int BLACK = 2; // обработана полностью, все её потомки пройдены
 
-// Критерий "должна идти раньше": выше приоритет (10 > 1), затем более ранний
-// дедлайн (YYYY-MM-DD сравнивается лексикографически), затем меньший id.
+// Критерий "должна идти раньше": невыполненная раньше выполненной (выполненные
+// уже не нужно делать, им место в конце), затем выше приоритет (10 > 1), затем
+// более ранний дедлайн (YYYY-MM-DD сравнивается лексикографически), затем меньший id.
 bool goesBefore(const Task &a, const Task &b)
 {
+    if (a.status != b.status)
+    {
+        return !a.status;
+    }
     if (a.priority != b.priority)
     {
         return a.priority > b.priority;
@@ -233,11 +238,14 @@ std::vector<Task> DependencyGraph::buildRecommendationOrder(const std::vector<Ta
     }
 
     // Входящая степень = число предпосылок, которые ещё не выполнены.
+    // Выполненная предпосылка задачу уже не держит, иначе выполненная задача
+    // с низким приоритетом тормозила бы всю цепочку за собой.
     // Рёбра к id, которых нет в tasks, игнорируются.
     std::vector<int> inDegree(tasks.size(), 0);
     for (const auto &edges : adjList)
     {
-        if (indexById.find(edges.first) == indexById.end())
+        const auto source = indexById.find(edges.first);
+        if (source == indexById.end() || tasks[source->second].status)
         {
             continue;
         }
@@ -268,8 +276,10 @@ std::vector<Task> DependencyGraph::buildRecommendationOrder(const std::vector<Ta
         const std::size_t current = ready.pop();
         order.push_back(tasks[current]);
 
+        // Рёбра выполненной задачи не учитывались во входящей степени,
+        // поэтому и уменьшать по ним нечего
         const auto edges = adjList.find(tasks[current].id);
-        if (edges == adjList.end())
+        if (tasks[current].status || edges == adjList.end())
         {
             continue;
         }

@@ -182,6 +182,27 @@ TEST_CASE("DependencyGraph: порядок включает все задачи,
     CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{2, 1});
 }
 
+TEST_CASE("DependencyGraph: выполненная задача с низким приоритетом не задерживает зависимые")
+{
+    DependencyGraph g;
+    g.addDependency(2, 1); // 2 зависит от 1, а 1 уже выполнена
+
+    std::vector<Task> tasks = {makeTask(1, 1, "2026-12-31", true), makeTask(2, 9), makeTask(3, 4)};
+    // 2 свободна и важнее 3; выполненная 1 уходит в конец
+    CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{2, 3, 1});
+}
+
+TEST_CASE("DependencyGraph: невыполненная предпосылка по-прежнему держит задачу")
+{
+    DependencyGraph g;
+    g.addDependency(3, 2); // 3 зависит от 2
+    g.addDependency(2, 1); // 2 зависит от выполненной 1
+
+    std::vector<Task> tasks = {makeTask(1, 10, "2026-12-31", true), makeTask(2, 1), makeTask(3, 10),
+                               makeTask(4, 5)};
+    CHECK(ids(g.buildRecommendationOrder(tasks)) == std::vector<int>{4, 2, 3, 1});
+}
+
 TEST_CASE("DependencyGraph: пустой список задач даёт пустой порядок")
 {
     DependencyGraph g;
