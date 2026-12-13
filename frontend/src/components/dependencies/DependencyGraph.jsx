@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { buildGraphLayout } from "../../utils/graphLayout.js";
 import { plural } from "../../utils/plural.js";
 
@@ -36,7 +36,23 @@ function collectChain(startId, edges) {
 
 export default function DependencyGraph({ tasks, edges }) {
   const [selectedId, setSelectedId] = useState(null);
-  const layout = useMemo(() => buildGraphLayout(tasks, edges), [tasks, edges]);
+  const [availableWidth, setAvailableWidth] = useState(800);
+  const scrollRef = useRef(null);
+  const layout = useMemo(
+    () => buildGraphLayout(tasks, edges, availableWidth),
+    [tasks, edges, availableWidth],
+  );
+
+  // Node width follows the block width, so the scheme fits the screen whenever it can
+  useEffect(() => {
+    const box = scrollRef.current;
+    if (!box) return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      setAvailableWidth(Math.round(entry.contentRect.width));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
   const tasksById = useMemo(
     () => new Map(tasks.map((task) => [task.id, task])),
     [tasks],
@@ -47,14 +63,55 @@ export default function DependencyGraph({ tasks, edges }) {
     [activeId, edges],
   );
 
-  const toggle = (id) => setSelectedId((current) => (current === id ? null : id));
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef(null);
+  const clickAfterDrag = useRef(false);
+
+  const toggle = (id) => {
+    // Releasing the mouse after dragging the scheme is not a click on a task
+    if (clickAfterDrag.current) {
+      clickAfterDrag.current = false;
+      return;
+    }
+    setSelectedId((current) => (current === id ? null : id));
+  };
+
+  // Drag the scheme like a map instead of reaching for the scrollbar
+  const startDrag = (event) => {
+    const box = scrollRef.current;
+    if (event.button !== 0 || box.scrollWidth <= box.clientWidth) return;
+    drag.current = { x: event.clientX, left: box.scrollLeft, moved: false };
+  };
+  const moveDrag = (event) => {
+    if (!drag.current) return;
+    const dx = event.clientX - drag.current.x;
+    if (!drag.current.moved && Math.abs(dx) > 4) {
+      drag.current.moved = true;
+      setDragging(true);
+    }
+    if (drag.current.moved) scrollRef.current.scrollLeft = drag.current.left - dx;
+  };
+  const endDrag = () => {
+    if (!drag.current) return;
+    clickAfterDrag.current = drag.current.moved;
+    drag.current = null;
+    setDragging(false);
+  };
 
   return (
     <div className="rounded-lg border border-border bg-sidebar/60">
-      <div className="overflow-x-auto">
+      <div
+        ref={scrollRef}
+        className={`overflow-x-auto select-none ${dragging ? "cursor-grabbing" : ""}`}
+        onPointerDown={startDrag}
+        onPointerMove={moveDrag}
+        onPointerUp={endDrag}
+        onPointerLeave={endDrag}
+      >
         <svg
           width={layout.width}
           height={layout.height}
+          className="mx-auto"
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           role="group"
           aria-label="Граф зависимостей задач. Стрелка ведёт от обязательной задачи к задаче, которая от неё зависит."
@@ -76,11 +133,11 @@ export default function DependencyGraph({ tasks, edges }) {
           {layout.edges.map((edge) => {
             const source = layout.positions.get(edge.dependsOnId);
             const target = layout.positions.get(edge.taskId);
-            const startX = source.x + layout.nodeWidth;
-            const startY = source.y + layout.nodeHeight / 2;
-            const endX = target.x;
-            const endY = target.y + layout.nodeHeight / 2;
-            const curve = Math.max(32, (endX - startX) / 2);
+            const startX = source.x + layout.nodeWidth / 2;
+            const startY = source.y + layout.nodeHeight;
+            const endX = target.x + layout.nodeWidth / 2;
+            const endY = target.y;
+            const curve = Math.max(24, (endY - startY) / 2);
             const sourceTask = tasksById.get(edge.dependsOnId);
             const targetTask = tasksById.get(edge.taskId);
             const inChain =
@@ -89,7 +146,7 @@ export default function DependencyGraph({ tasks, edges }) {
             return (
               <path
                 key={`${edge.dependsOnId}-${edge.taskId}`}
-                d={`M ${startX} ${startY} C ${startX + curve} ${startY}, ${endX - curve} ${endY}, ${endX} ${endY}`}
+                d={`M ${startX} ${startY} C ${startX} ${startY + curve}, ${endX} ${endY - curve}, ${endX} ${endY}`}
                 fill="none"
                 stroke="var(--color-accent)"
                 strokeWidth={inChain ? 2.25 : 1.5}
@@ -105,9 +162,7 @@ export default function DependencyGraph({ tasks, edges }) {
 
           {tasks.map((task) => {
             const position = layout.positions.get(task.id);
-            const label =
-              task.name.length > 26 ? `${task.name.slice(0, 25)}…` : task.name;
-
+            const lines = layout.labels.get(task.id);
             const isSelected = task.id === activeId;
             const dimmed = chain && !chain.nodes.has(task.id);
 
@@ -143,22 +198,20 @@ export default function DependencyGraph({ tasks, edges }) {
                   strokeWidth={isSelected ? 2 : 1.25}
                 />
                 <text
-                  x="14"
-                  y="26"
+                  x="12"
+                  y="22"
                   fill="var(--color-ink-muted)"
                   fontSize="11"
                   fontWeight="500"
                 >
                   {`#${task.id} · Приоритет ${task.priority}`}
                 </text>
-                <text
-                  x="14"
-                  y="50"
-                  fill="var(--color-ink)"
-                  fontSize="13.5"
-                  fontWeight="600"
-                >
-                  {label}
+                <text fill="var(--color-ink)" fontSize="13" fontWeight="600">
+                  {lines.map((line, index) => (
+                    <tspan key={index} x="12" y={42 + index * layout.lineHeight}>
+                      {line}
+                    </tspan>
+                  ))}
                 </text>
               </g>
             );
