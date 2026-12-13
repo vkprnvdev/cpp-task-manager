@@ -1,11 +1,10 @@
-import { Calendar, Check } from "lucide-react";
-import { formatDate, isOverdue } from "../../utils/formatDate.js";
+import { Check } from "lucide-react";
+import DeadlineLabel from "../DeadlineLabel.jsx";
 import PriorityBadge from "../PriorityBadge.jsx";
 
 // The first unfinished task in the server's recommended order: everything it depends on is already done
 export default function NextTaskCard({ task, onComplete }) {
   if (!task) return null;
-  const overdue = isOverdue(task.deadline, task.status);
 
   return (
     <section
@@ -24,15 +23,7 @@ export default function NextTaskCard({ task, onComplete }) {
 
       <div className="flex items-center gap-2.5 shrink-0">
         <PriorityBadge priority={task.priority} />
-        <span
-          className={`inline-flex items-center gap-1 text-xs tabular-nums ${
-            overdue ? "text-priority-high font-medium" : "text-ink-muted"
-          }`}
-          title={overdue ? "Дедлайн просрочен" : "Дедлайн"}
-        >
-          <Calendar size={13} aria-hidden="true" />
-          <span>{formatDate(task.deadline)}</span>
-        </span>
+        <DeadlineLabel deadline={task.deadline} completed={task.status} />
         <button
           type="button"
           onClick={() => onComplete(task)}

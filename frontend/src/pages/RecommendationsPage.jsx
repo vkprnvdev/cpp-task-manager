@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Calendar, CheckCircle2, ListOrdered } from 'lucide-react'
+import { CheckCircle2, ListOrdered } from 'lucide-react'
 import { getDependencies, getRecommendations } from '../api/planning.js'
 import EmptyState from '../components/EmptyState.jsx'
 import PageHeader from '../components/PageHeader.jsx'
 import PriorityBadge from '../components/PriorityBadge.jsx'
-import { formatDate, isOverdue } from '../utils/formatDate.js'
+import DeadlineLabel from '../components/DeadlineLabel.jsx'
 
 export default function RecommendationsPage() {
   const [tasks, setTasks] = useState([])
@@ -118,7 +118,6 @@ export default function RecommendationsPage() {
         <div className="bg-surface border border-border rounded-xl overflow-hidden">
           {visibleTasks.map((task, index) => {
             const prereqIds = prerequisitesByTask.get(task.id) || []
-            const overdue = isOverdue(task.deadline, task.status)
 
             return (
               <div
@@ -180,14 +179,7 @@ export default function RecommendationsPage() {
 
                 <div className="flex items-center gap-2.5 pl-9 sm:pl-0 shrink-0">
                   <PriorityBadge priority={task.priority} />
-                  <span
-                    className={`inline-flex items-center gap-1 text-xs tabular-nums ${
-                      overdue ? 'text-priority-high font-medium' : 'text-ink-muted'
-                    }`}
-                  >
-                    <Calendar size={13} aria-hidden="true" />
-                    <span>{formatDate(task.deadline)}</span>
-                  </span>
+                  <DeadlineLabel deadline={task.deadline} completed={task.status} />
                 </div>
               </div>
             )
