@@ -178,15 +178,15 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
     return map;
   }, [allTasks, edges]);
 
-  const confirmCompleteIfBlocked = (task) => {
+  // По ТЗ задачу нельзя выполнить раньше тех, от которых она зависит
+  const canComplete = (task) => {
     const blocking = blockingByTask.get(task.id) || [];
     if (blocking.length === 0) return true;
     const list = blocking
       .map((item) => `#${item.id} «${item.name}»`)
       .join(", ");
-    return window.confirm(
-      `Задача «${task.name}» зависит от невыполненных задач (${list}). Всё равно отметить выполненной?`,
-    );
+    showToast(`Сначала выполните: ${list}`, "error");
+    return false;
   };
 
   const refreshCurrentView = async (reloadEdges = false) => {
@@ -337,7 +337,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
 
   const handleSaveTask = async (payload) => {
     if (editingTask && !editingTask.status && payload.status) {
-      if (!confirmCompleteIfBlocked(editingTask)) return;
+      if (!canComplete(editingTask)) return;
     }
     setSubmitting(true);
     try {
@@ -358,7 +358,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
   };
 
   const handleToggleStatus = async (task) => {
-    if (!task.status && !confirmCompleteIfBlocked(task)) return;
+    if (!task.status && !canComplete(task)) return;
     try {
       await updateTask(task.id, { ...task, status: !task.status });
       await refreshCurrentView();
