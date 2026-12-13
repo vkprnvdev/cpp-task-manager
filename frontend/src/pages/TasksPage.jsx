@@ -44,9 +44,9 @@ const FIELD_LABELS = {
 };
 
 const METHOD_LABELS = {
-  quick: "Quick Sort",
-  merge: "Merge Sort",
-  insertion: "Insertion Sort",
+  quick: "быстрая сортировка",
+  merge: "сортировка слиянием",
+  insertion: "сортировка вставками",
 };
 
 function countFilledFilters(filters) {
@@ -77,8 +77,9 @@ function formatModeBanner(
       : "Фильтры: без ограничений";
   }
   if (viewMode === "top-n") {
-    const method = topNConfig.method === "bst" ? "BST" : "Sort";
-    return `Топ-${topNConfig.n} задач · метод ${method}`;
+    const method =
+      topNConfig.method === "bst" ? "дерево поиска (BST)" : "полная сортировка";
+    return `Топ-${topNConfig.n} задач · ${method}`;
   }
   return "";
 }
