@@ -669,6 +669,92 @@ TEST_CASE("Server: cycle detection and rollback")
     serverThread.join();
 }
 
+TEST_CASE("Server: задачу нельзя выполнить раньше её предпосылок")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18099); });
+    waitForServer(18099);
+    httplib::Client cli("127.0.0.1", 18099);
+
+    // 1 «Купить колёса», 2 «Собрать машину»: 2 зависит от 1
+    REQUIRE(cli.Post("/api/tasks", R"({"name":"Купить колёса","priority":5,"deadline":"2026-12-20"})",
+                     "application/json"));
+    REQUIRE(cli.Post("/api/tasks", R"({"name":"Собрать машину","priority":8,"deadline":"2026-12-25"})",
+                     "application/json"));
+    REQUIRE(cli.Post("/api/dependencies", R"({"taskId":2,"dependsOnId":1})", "application/json"));
+
+    const std::string carDone = R"({"name":"Собрать машину","priority":8,"status":true,"deadline":"2026-12-25"})";
+    const std::string wheelsDone = R"({"name":"Купить колёса","priority":5,"status":true,"deadline":"2026-12-20"})";
+    const std::string wheelsOpen = R"({"name":"Купить колёса","priority":5,"status":false,"deadline":"2026-12-20"})";
+
+    auto early = cli.Put("/api/tasks/2", carDone, "application/json");
+    REQUIRE(early);
+    CHECK(early->status == 400);
+    CHECK(early->body.find("#1") != std::string::npos);
+    CHECK_FALSE(tm.getTaskById(2)->status);
+
+    auto wheels = cli.Put("/api/tasks/1", wheelsDone, "application/json");
+    REQUIRE(wheels);
+    CHECK(wheels->status == 200);
+    auto car = cli.Put("/api/tasks/2", carDone, "application/json");
+    REQUIRE(car);
+    CHECK(car->status == 200);
+
+    // Обратный случай: снять отметку с предпосылки, когда зависимая уже выполнена
+    auto reopen = cli.Put("/api/tasks/1", wheelsOpen, "application/json");
+    REQUIRE(reopen);
+    CHECK(reopen->status == 400);
+    CHECK(reopen->body.find("#2") != std::string::npos);
+    CHECK(tm.getTaskById(1)->status);
+
+    // Правка выполненной задачи без смены статуса не блокируется
+    auto rename = cli.Put("/api/tasks/2",
+                          R"({"name":"Собрать машину целиком","priority":8,"status":true,"deadline":"2026-12-25"})",
+                          "application/json");
+    REQUIRE(rename);
+    CHECK(rename->status == 200);
+
+    // Новая связь не может сделать выполненную задачу зависимой от невыполненной
+    REQUIRE(cli.Post("/api/tasks", R"({"name":"Поставить на учёт","priority":3,"deadline":"2026-12-28"})",
+                     "application/json"));
+    auto link = cli.Post("/api/dependencies", R"({"taskId":2,"dependsOnId":3})", "application/json");
+    REQUIRE(link);
+    CHECK(link->status == 400);
+    auto links = cli.Get("/api/dependencies");
+    REQUIRE(links);
+    CHECK(nlohmann::json::parse(links->body).size() == 1);
+
+    server.stop();
+    serverThread.join();
+}
+
+TEST_CASE("Server: ответ на создание задачи совпадает с сохранённой задачей")
+{
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg);
+
+    std::thread serverThread([&server]() { server.start(18100); });
+    waitForServer(18100);
+    httplib::Client cli("127.0.0.1", 18100);
+
+    auto created = cli.Post("/api/tasks",
+                            R"({"name":"  Купить колёса  ","priority":5,"deadline":"2026-12-20","tags":["car"," ",""]})",
+                            "application/json");
+    REQUIRE(created);
+    CHECK(created->status == 201);
+    const nlohmann::json body = nlohmann::json::parse(created->body);
+    CHECK(body["name"] == "Купить колёса");
+    CHECK(body["tags"] == nlohmann::json::array({"car"}));
+    CHECK(body["name"] == tm.getTaskById(body["id"].get<int>())->name);
+
+    server.stop();
+    serverThread.join();
+}
+
 TEST_CASE("Server: benchmarks endpoint")
 {
     TaskManager tm;

@@ -48,6 +48,53 @@ bool parseIntStrict(const std::string &raw, int &outValue)
         return false;
     }
 }
+// ТЗ: если A зависит от B, B выполняется раньше A. Проверка на сервере, а не только в интерфейсе,
+// чтобы порядок нельзя было нарушить запросом в обход страницы.
+// Возвращает текст ошибки или пустую строку, если смена статуса допустима.
+std::string findStatusConflict(const TaskManager &taskManager, const DependencyGraph &graph, int id, bool wasDone,
+                               bool willBeDone)
+{
+    const auto &adjList = graph.getAdjacencyList();
+    std::string blocking;
+
+    if (!wasDone && willBeDone)
+    {
+        // Предпосылки id: вершины, в списке смежности которых есть id
+        for (const auto &edges : adjList)
+        {
+            for (std::size_t k = 0; k < edges.second.size(); ++k)
+            {
+                const Task *prerequisite = taskManager.getTaskById(edges.first);
+                if (edges.second[k] == id && prerequisite && !prerequisite->status)
+                {
+                    blocking += (blocking.empty() ? "#" : ", #") + std::to_string(edges.first);
+                }
+            }
+        }
+        return blocking.empty() ? "" : "Cannot complete task: complete these tasks first: " + blocking;
+    }
+
+    if (wasDone && !willBeDone)
+    {
+        const auto dependents = adjList.find(id);
+        if (dependents == adjList.end())
+        {
+            return "";
+        }
+        for (std::size_t k = 0; k < dependents->second.size(); ++k)
+        {
+            const Task *dependent = taskManager.getTaskById(dependents->second[k]);
+            if (dependent && dependent->status)
+            {
+                blocking += (blocking.empty() ? "#" : ", #") + std::to_string(dependent->id);
+            }
+        }
+        return blocking.empty() ? "" : "Cannot reopen task: these completed tasks depend on it: " + blocking;
+    }
+
+    return "";
+}
+
 } // namespace
 
 Server::Server(TaskManager &tm, DependencyGraph &dg) : taskManager(tm), graph(dg)
@@ -133,7 +180,9 @@ void Server::start(int port)
             int assignedId = 0;
             if (taskManager.addTask(task, errorMsg, &assignedId))
             {
-                task.id = assignedId;
+                // Answer with the stored task: addTask trims the name and drops empty tags,
+                // so the request body is not what was saved
+                task = *taskManager.getTaskById(assignedId);
                 res.status = 201;
                 res.set_content(nlohmann::json(task).dump(), "application/json");
             }
@@ -155,7 +204,8 @@ void Server::start(int port)
         try
         {
             int id = std::stoi(req.matches[1]);
-            if (!taskManager.getTaskById(id))
+            const Task *current = taskManager.getTaskById(id);
+            if (!current)
             {
                 res.status = 404;
                 res.set_content(nlohmann::json({{"error", "Task not found"}}).dump(), "application/json");
@@ -170,6 +220,14 @@ void Server::start(int port)
             updatedTask.status = json.value("status", false);
             updatedTask.deadline = json.value("deadline", "");
             updatedTask.tags = json.value("tags", std::vector<std::string>{});
+
+            const std::string conflict = findStatusConflict(taskManager, graph, id, current->status, updatedTask.status);
+            if (!conflict.empty())
+            {
+                res.status = 400;
+                res.set_content(nlohmann::json({{"error", conflict}}).dump(), "application/json");
+                return;
+            }
 
             std::string errorMsg;
             if (taskManager.updateTask(id, updatedTask, errorMsg))
@@ -631,6 +689,19 @@ void Server::start(int port)
             {
                 res.status = 404;
                 res.set_content(nlohmann::json({{"error", "One or both tasks not found"}}).dump(), "application/json");
+                return;
+            }
+
+            // Иначе выполненная задача оказалась бы выполнена раньше своей предпосылки
+            if (taskManager.getTaskById(taskId)->status && !taskManager.getTaskById(dependsOnId)->status)
+            {
+                res.status = 400;
+                res.set_content(
+                    nlohmann::json(
+                        {{"error", "Cannot add dependency: the task is already completed, but the task it depends on "
+                                   "is not"}})
+                        .dump(),
+                    "application/json");
                 return;
             }
 
