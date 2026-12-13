@@ -514,7 +514,8 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
         </div>
       )}
 
-      {!loading && viewMode === "all" && (
+      {/* The recommendation does not depend on how the list below is sorted or filtered */}
+      {!loading && (
         <NextTaskCard task={nextTask} onComplete={handleToggleStatus} />
       )}
 
