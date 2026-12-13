@@ -1,10 +1,10 @@
 import {
   BarChart3,
-  CheckCircle2,
   GitFork,
   ListOrdered,
   ListTodo,
 } from "lucide-react";
+import Logo from "./Logo.jsx";
 
 const NAV_ITEMS = [
   { id: "tasks", label: "Задачи", icon: ListTodo },
@@ -17,16 +17,7 @@ export default function Sidebar({ activePage, onNavigate, activeCount }) {
   return (
     <aside className="bg-sidebar border-b border-border px-4 py-3 flex flex-col gap-3 min-[860px]:sticky min-[860px]:top-0 min-[860px]:h-screen min-[860px]:overflow-y-auto min-[860px]:w-[236px] min-[860px]:shrink-0 min-[860px]:border-b-0 min-[860px]:border-r min-[860px]:px-3.5 min-[860px]:py-5 min-[860px]:gap-5">
       <div className="flex items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2 min-w-0">
-          <CheckCircle2
-            size={18}
-            className="text-accent shrink-0"
-            aria-hidden="true"
-          />
-          <span className="text-[15px] font-semibold tracking-tight text-ink truncate">
-            Task Manager
-          </span>
-        </div>
+        <Logo />
         {activeCount !== null && (
           <span
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-surface-soft text-ink-muted tabular-nums shrink-0"
