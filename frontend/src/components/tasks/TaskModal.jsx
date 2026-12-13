@@ -14,8 +14,10 @@ function createInitialForm(task) {
   }
 }
 
-function TaskModalForm({ task, submitting, onClose, onSubmit }) {
+function TaskModalForm({ task, blockingTasks, submitting, onClose, onSubmit }) {
   const [formData, setFormData] = useState(() => createInitialForm(task))
+  const locked = Boolean(task) && !task.status && blockingTasks.length > 0
+  const blockingLabel = blockingTasks.map((item) => `#${item.id}`).join(', ')
 
   const handleSubmit = (event) => {
     event.preventDefault()
@@ -97,16 +99,26 @@ function TaskModalForm({ task, submitting, onClose, onSubmit }) {
           />
         </label>
 
-        <label className="inline-flex items-center gap-2 cursor-pointer select-none pt-1">
+        <label
+          className={`inline-flex items-center gap-2 select-none pt-1 ${
+            locked ? 'cursor-not-allowed' : 'cursor-pointer'
+          }`}
+        >
           <input
             type="checkbox"
             checked={formData.status}
+            disabled={locked}
             onChange={(event) =>
               setFormData((prev) => ({ ...prev, status: event.target.checked }))
             }
             className="w-4 h-4 accent-accent rounded"
           />
-          <span className="text-sm text-ink">Выполнено</span>
+          <span className={`text-sm ${locked ? 'text-ink-subtle' : 'text-ink'}`}>
+            Выполнено
+          </span>
+          {locked && (
+            <span className="text-xs text-ink-muted">· сначала выполните {blockingLabel}</span>
+          )}
         </label>
       </div>
 
@@ -130,7 +142,14 @@ function TaskModalForm({ task, submitting, onClose, onSubmit }) {
   )
 }
 
-export default function TaskModal({ open, task, submitting, onClose, onSubmit }) {
+export default function TaskModal({
+  open,
+  task,
+  blockingTasks = [],
+  submitting,
+  onClose,
+  onSubmit,
+}) {
   return (
     <Modal
       open={open}
@@ -141,6 +160,7 @@ export default function TaskModal({ open, task, submitting, onClose, onSubmit })
         <TaskModalForm
           key={task ? task.id : 'new'}
           task={task}
+          blockingTasks={blockingTasks}
           submitting={submitting}
           onClose={onClose}
           onSubmit={onSubmit}

@@ -573,6 +573,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
       <TaskModal
         open={modalOpen}
         task={editingTask}
+        blockingTasks={editingTask ? blockingByTask.get(editingTask.id) || [] : []}
         submitting={submitting}
         onClose={() => setModalOpen(false)}
         onSubmit={handleSaveTask}
