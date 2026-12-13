@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
-import { ClipboardList, Plus, SearchX, X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ClipboardList, Plus, SearchX, X } from "lucide-react";
+import { getDependencies } from "../api/planning.js";
 import {
   createTask,
   deleteTask,
@@ -12,332 +13,407 @@ import {
   importTasks,
   searchTasks,
   updateTask,
-} from '../api/tasks.js'
-import EmptyState from '../components/EmptyState.jsx'
-import PageHeader from '../components/PageHeader.jsx'
-import ImportExportMenu from '../components/tasks/ImportExportMenu.jsx'
-import TaskFilterPanel from '../components/tasks/TaskFilterPanel.jsx'
-import TaskModal from '../components/tasks/TaskModal.jsx'
-import TaskRow from '../components/tasks/TaskRow.jsx'
-import TaskToolbar from '../components/tasks/TaskToolbar.jsx'
+} from "../api/tasks.js";
+import EmptyState from "../components/EmptyState.jsx";
+import PageHeader from "../components/PageHeader.jsx";
+import ImportExportMenu from "../components/tasks/ImportExportMenu.jsx";
+import TaskFilterPanel from "../components/tasks/TaskFilterPanel.jsx";
+import TaskModal from "../components/tasks/TaskModal.jsx";
+import TaskRow from "../components/tasks/TaskRow.jsx";
+import TaskToolbar from "../components/tasks/TaskToolbar.jsx";
 
 const EMPTY_FILTERS = {
-  status: '',
-  minPriority: '',
-  maxPriority: '',
-  deadlineFrom: '',
-  deadlineTo: '',
-  tag: '',
-}
+  status: "",
+  minPriority: "",
+  maxPriority: "",
+  deadlineFrom: "",
+  deadlineTo: "",
+  tag: "",
+};
 
 const DEFAULT_SORT = {
-  method: 'quick',
-  field: 'priority',
-  direction: 'desc',
-}
+  method: "quick",
+  field: "priority",
+  direction: "desc",
+};
 
 const FIELD_LABELS = {
-  priority: 'приоритету',
-  deadline: 'дедлайну',
-  name: 'названию',
-}
+  priority: "приоритету",
+  deadline: "дедлайну",
+  name: "названию",
+};
 
 const METHOD_LABELS = {
-  quick: 'Quick Sort',
-  merge: 'Merge Sort',
-  insertion: 'Insertion Sort',
-}
+  quick: "Quick Sort",
+  merge: "Merge Sort",
+  insertion: "Insertion Sort",
+};
 
 function countFilledFilters(filters) {
-  return Object.values(filters).filter((value) => value !== '').length
+  return Object.values(filters).filter((value) => value !== "").length;
 }
 
-function formatModeBanner(viewMode, sortConfig, activeSearch, appliedFilters, topNConfig) {
-  if (viewMode === 'sorted') {
-    const dir = sortConfig.direction === 'asc' ? 'возр.' : 'убыв.'
-    return `Сортировка: по ${FIELD_LABELS[sortConfig.field]} (${dir}) · ${METHOD_LABELS[sortConfig.method]}`
+function formatModeBanner(
+  viewMode,
+  sortConfig,
+  activeSearch,
+  appliedFilters,
+  topNConfig,
+) {
+  if (viewMode === "sorted") {
+    const dir = sortConfig.direction === "asc" ? "возр." : "убыв.";
+    return `Сортировка: по ${FIELD_LABELS[sortConfig.field]} (${dir}) · ${METHOD_LABELS[sortConfig.method]}`;
   }
-  if (viewMode === 'search') {
-    return `Поиск по названию: «${activeSearch.value}»`
+  if (viewMode === "search") {
+    return `Поиск по названию: «${activeSearch.value}»`;
   }
-  if (viewMode === 'by-id') {
-    return `Поиск по ID: #${activeSearch.value}`
+  if (viewMode === "by-id") {
+    return `Поиск по ID: #${activeSearch.value}`;
   }
-  if (viewMode === 'filter') {
-    const count = countFilledFilters(appliedFilters)
+  if (viewMode === "filter") {
+    const count = countFilledFilters(appliedFilters);
     return count > 0
       ? `Фильтры: активных условий — ${count}`
-      : 'Фильтры: без ограничений'
+      : "Фильтры: без ограничений";
   }
-  if (viewMode === 'top-n') {
-    const method = topNConfig.method === 'bst' ? 'BST' : 'Sort'
-    return `Топ-${topNConfig.n} задач · метод ${method}`
+  if (viewMode === "top-n") {
+    const method = topNConfig.method === "bst" ? "BST" : "Sort";
+    return `Топ-${topNConfig.n} задач · метод ${method}`;
   }
-  return ''
+  return "";
 }
 
 export default function TasksPage({ showToast, onActiveCountSync }) {
-  const [tasks, setTasks] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [viewMode, setViewMode] = useState('all')
+  const [tasks, setTasks] = useState([]);
+  const [allTasks, setAllTasks] = useState([]);
+  const [edges, setEdges] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState("all");
 
-  const [searchMode, setSearchMode] = useState('name')
-  const [searchValue, setSearchValue] = useState('')
-  const [activeSearch, setActiveSearch] = useState({ mode: 'name', value: '' })
+  const [searchMode, setSearchMode] = useState("name");
+  const [searchValue, setSearchValue] = useState("");
+  const [activeSearch, setActiveSearch] = useState({ mode: "name", value: "" });
 
-  const [sortConfig, setSortConfig] = useState(DEFAULT_SORT)
+  const [sortConfig, setSortConfig] = useState(DEFAULT_SORT);
 
-  const [filterOpen, setFilterOpen] = useState(false)
-  const [filters, setFilters] = useState(EMPTY_FILTERS)
-  const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS)
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
+  const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
 
-  const [topNOpen, setTopNOpen] = useState(false)
-  const [topNConfig, setTopNConfig] = useState({ n: 5, method: 'sort' })
+  const [topNOpen, setTopNOpen] = useState(false);
+  const [topNConfig, setTopNConfig] = useState({ n: 5, method: "sort" });
 
-  const [modalOpen, setModalOpen] = useState(false)
-  const [editingTask, setEditingTask] = useState(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [importing, setImporting] = useState(false)
-  const [exporting, setExporting] = useState(false)
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const fetchByMode = useCallback(
     async (mode, params = {}) => {
-      setLoading(true)
+      setLoading(true);
       try {
-        if (mode === 'all') {
-          const data = await getTasks()
-          setTasks(data)
-          onActiveCountSync(data.filter((task) => !task.status).length)
-        } else if (mode === 'sorted') {
-          const data = await getSortedTasks(params.sort)
-          setTasks(data)
-        } else if (mode === 'search') {
-          const data = await searchTasks(params.query)
-          setTasks(data)
-        } else if (mode === 'by-id') {
-          const found = await getTaskById(Number(params.id))
-          setTasks(found ? [found] : [])
-        } else if (mode === 'filter') {
-          const data = await filterTasks(params.filters)
-          setTasks(data)
-        } else if (mode === 'top-n') {
-          const data = await getTopNTasks(params.topN.n, params.topN.method)
-          setTasks(data)
+        if (mode === "all") {
+          const data = await getTasks();
+          setTasks(data);
+          setAllTasks(data);
+          onActiveCountSync(data.filter((task) => !task.status).length);
+        } else if (mode === "sorted") {
+          const data = await getSortedTasks(params.sort);
+          setTasks(data);
+        } else if (mode === "search") {
+          const data = await searchTasks(params.query);
+          setTasks(data);
+        } else if (mode === "by-id") {
+          const found = await getTaskById(Number(params.id));
+          setTasks(found ? [found] : []);
+        } else if (mode === "filter") {
+          const data = await filterTasks(params.filters);
+          setTasks(data);
+        } else if (mode === "top-n") {
+          const data = await getTopNTasks(params.topN.n, params.topN.method);
+          setTasks(data);
         }
       } catch (err) {
-        showToast(err.message || 'Ошибка загрузки задач', 'error')
+        showToast(err.message || "Ошибка загрузки задач", "error");
       } finally {
-        setLoading(false)
+        setLoading(false);
       }
     },
     [onActiveCountSync, showToast],
-  )
+  );
 
   useEffect(() => {
-    let active = true
-    getTasks()
-      .then((data) => {
-        if (!active) return
-        setTasks(data)
-        onActiveCountSync(data.filter((task) => !task.status).length)
+    let active = true;
+    Promise.all([getTasks(), getDependencies()])
+      .then(([data, dependencyEdges]) => {
+        if (!active) return;
+        setTasks(data);
+        setAllTasks(data);
+        setEdges(dependencyEdges);
+        onActiveCountSync(data.filter((task) => !task.status).length);
       })
       .catch((err) => {
-        if (active) showToast(err.message || 'Ошибка загрузки задач', 'error')
+        if (active) showToast(err.message || "Ошибка загрузки задач", "error");
       })
       .finally(() => {
-        if (active) setLoading(false)
-      })
+        if (active) setLoading(false);
+      });
     return () => {
-      active = false
-    }
-  }, [onActiveCountSync, showToast])
+      active = false;
+    };
+  }, [onActiveCountSync, showToast]);
 
-  const refreshCurrentView = async () => {
-    if (viewMode === 'all') {
-      await fetchByMode('all')
-      return
+  const blockingByTask = useMemo(() => {
+    const tasksById = new Map(allTasks.map((task) => [task.id, task]));
+    const map = new Map();
+    edges.forEach((edge) => {
+      const prereq = tasksById.get(edge.dependsOnId);
+      if (prereq && !prereq.status) {
+        if (!map.has(edge.taskId)) map.set(edge.taskId, []);
+        map.get(edge.taskId).push(prereq);
+      }
+    });
+    return map;
+  }, [allTasks, edges]);
+
+  const confirmCompleteIfBlocked = (task) => {
+    const blocking = blockingByTask.get(task.id) || [];
+    if (blocking.length === 0) return true;
+    const list = blocking
+      .map((item) => `#${item.id} «${item.name}»`)
+      .join(", ");
+    return window.confirm(
+      `Задача «${task.name}» зависит от невыполненных задач (${list}). Всё равно отметить выполненной?`,
+    );
+  };
+
+  const refreshCurrentView = async (reloadEdges = false) => {
+    if (viewMode === "all") {
+      await fetchByMode("all");
+    } else {
+      if (viewMode === "sorted") {
+        await fetchByMode("sorted", { sort: sortConfig });
+      } else if (viewMode === "search") {
+        await fetchByMode("search", { query: activeSearch.value });
+      } else if (viewMode === "by-id") {
+        await fetchByMode("by-id", { id: activeSearch.value });
+      } else if (viewMode === "filter") {
+        await fetchByMode("filter", { filters: appliedFilters });
+      } else if (viewMode === "top-n") {
+        await fetchByMode("top-n", { topN: topNConfig });
+      }
+      getTasks()
+        .then((all) => {
+          setAllTasks(all);
+          onActiveCountSync(all.filter((task) => !task.status).length);
+        })
+        .catch(() => {});
     }
-    if (viewMode === 'sorted') {
-      await fetchByMode('sorted', { sort: sortConfig })
-    } else if (viewMode === 'search') {
-      await fetchByMode('search', { query: activeSearch.value })
-    } else if (viewMode === 'by-id') {
-      await fetchByMode('by-id', { id: activeSearch.value })
-    } else if (viewMode === 'filter') {
-      await fetchByMode('filter', { filters: appliedFilters })
-    } else if (viewMode === 'top-n') {
-      await fetchByMode('top-n', { topN: topNConfig })
+    if (reloadEdges) {
+      getDependencies()
+        .then(setEdges)
+        .catch(() => {});
     }
-    onActiveCountSync()
-  }
+  };
 
   const resetToAll = () => {
-    setViewMode('all')
-    setSearchValue('')
-    setActiveSearch({ mode: 'name', value: '' })
-    setFilters(EMPTY_FILTERS)
-    setAppliedFilters(EMPTY_FILTERS)
-    fetchByMode('all')
-  }
+    setViewMode("all");
+    setSearchValue("");
+    setActiveSearch({ mode: "name", value: "" });
+    setFilters(EMPTY_FILTERS);
+    setAppliedFilters(EMPTY_FILTERS);
+    fetchByMode("all");
+  };
+
+  const handleSearchModeChange = (nextMode) => {
+    if (nextMode === searchMode) return;
+    setSearchMode(nextMode);
+    setSearchValue("");
+    if (viewMode === "search" || viewMode === "by-id") {
+      setViewMode("all");
+      setActiveSearch({ mode: nextMode, value: "" });
+      fetchByMode("all");
+    }
+  };
+
+  const handleToggleFilter = () => {
+    setFilterOpen((prev) => {
+      if (!prev) setTopNOpen(false);
+      return !prev;
+    });
+  };
+
+  const handleToggleTopN = () => {
+    setTopNOpen((prev) => {
+      if (!prev) setFilterOpen(false);
+      return !prev;
+    });
+  };
 
   const handleSearchValueChange = (value) => {
-    setSearchValue(value)
-    if (value === '' && (viewMode === 'search' || viewMode === 'by-id')) {
-      setViewMode('all')
-      setActiveSearch({ mode: searchMode, value: '' })
-      fetchByMode('all')
+    setSearchValue(value);
+    if (value === "" && (viewMode === "search" || viewMode === "by-id")) {
+      setViewMode("all");
+      setActiveSearch({ mode: searchMode, value: "" });
+      fetchByMode("all");
     }
-  }
+  };
 
   const handleSearchSubmit = () => {
-    const trimmed = searchValue.trim()
+    const trimmed = searchValue.trim();
     if (!trimmed) {
-      if (viewMode === 'search' || viewMode === 'by-id') {
-        resetToAll()
+      if (viewMode === "search" || viewMode === "by-id") {
+        resetToAll();
       }
-      return
+      return;
     }
 
-    if (searchMode === 'id') {
-      const id = Number(trimmed)
+    if (searchMode === "id") {
+      const id = Number(trimmed);
       if (!Number.isInteger(id) || id < 1) {
-        showToast('Введите положительный ID задачи', 'error')
-        return
+        showToast("Введите положительный ID задачи", "error");
+        return;
       }
-      setViewMode('by-id')
-      setActiveSearch({ mode: 'id', value: String(id) })
-      fetchByMode('by-id', { id })
+      setViewMode("by-id");
+      setActiveSearch({ mode: "id", value: String(id) });
+      fetchByMode("by-id", { id });
     } else {
-      setViewMode('search')
-      setActiveSearch({ mode: 'name', value: trimmed })
-      fetchByMode('search', { query: trimmed })
+      setViewMode("search");
+      setActiveSearch({ mode: "name", value: trimmed });
+      fetchByMode("search", { query: trimmed });
     }
-  }
+  };
 
   const handleSearchClear = () => {
-    setSearchValue('')
-    if (viewMode === 'search' || viewMode === 'by-id') {
-      setViewMode('all')
-      setActiveSearch({ mode: searchMode, value: '' })
-      fetchByMode('all')
+    setSearchValue("");
+    if (viewMode === "search" || viewMode === "by-id") {
+      setViewMode("all");
+      setActiveSearch({ mode: searchMode, value: "" });
+      fetchByMode("all");
     }
-  }
+  };
 
   const handleApplySort = (nextSort) => {
-    setSortConfig(nextSort)
-    setViewMode('sorted')
-    fetchByMode('sorted', { sort: nextSort })
-  }
+    setSortConfig(nextSort);
+    setViewMode("sorted");
+    fetchByMode("sorted", { sort: nextSort });
+  };
 
   const handleApplyFilter = () => {
-    const nextFilters = { ...filters, tag: filters.tag.trim() }
-    setFilters(nextFilters)
-    setAppliedFilters(nextFilters)
-    setViewMode('filter')
-    fetchByMode('filter', { filters: nextFilters })
-  }
+    const nextFilters = { ...filters, tag: filters.tag.trim() };
+    setFilters(nextFilters);
+    setAppliedFilters(nextFilters);
+    setViewMode("filter");
+    fetchByMode("filter", { filters: nextFilters });
+  };
 
   const handleResetFilter = () => {
-    setFilters(EMPTY_FILTERS)
-    setAppliedFilters(EMPTY_FILTERS)
-    if (viewMode === 'filter') {
-      setViewMode('all')
-      fetchByMode('all')
+    setFilters(EMPTY_FILTERS);
+    setAppliedFilters(EMPTY_FILTERS);
+    if (viewMode === "filter") {
+      setViewMode("all");
+      fetchByMode("all");
     }
-  }
+  };
 
   const handleApplyTopN = (n, method) => {
-    const nextTopN = { n, method }
-    setTopNConfig(nextTopN)
-    setViewMode('top-n')
-    fetchByMode('top-n', { topN: nextTopN })
-  }
+    const nextTopN = { n, method };
+    setTopNConfig(nextTopN);
+    setViewMode("top-n");
+    fetchByMode("top-n", { topN: nextTopN });
+  };
 
   const openCreateModal = () => {
-    setEditingTask(null)
-    setModalOpen(true)
-  }
+    setEditingTask(null);
+    setModalOpen(true);
+  };
 
   const openEditModal = (task) => {
-    setEditingTask(task)
-    setModalOpen(true)
-  }
+    setEditingTask(task);
+    setModalOpen(true);
+  };
 
   const handleSaveTask = async (payload) => {
-    setSubmitting(true)
+    if (editingTask && !editingTask.status && payload.status) {
+      if (!confirmCompleteIfBlocked(editingTask)) return;
+    }
+    setSubmitting(true);
     try {
       if (editingTask) {
-        await updateTask(editingTask.id, payload)
-        showToast('Задача обновлена', 'success')
+        await updateTask(editingTask.id, payload);
+        showToast("Задача обновлена", "success");
       } else {
-        await createTask(payload)
-        showToast('Задача создана', 'success')
+        await createTask(payload);
+        showToast("Задача создана", "success");
       }
-      setModalOpen(false)
-      await refreshCurrentView()
+      setModalOpen(false);
+      await refreshCurrentView();
     } catch (err) {
-      showToast(err.message || 'Ошибка сохранения', 'error')
+      showToast(err.message || "Ошибка сохранения", "error");
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
-  }
+  };
 
   const handleToggleStatus = async (task) => {
+    if (!task.status && !confirmCompleteIfBlocked(task)) return;
     try {
-      await updateTask(task.id, { ...task, status: !task.status })
-      await refreshCurrentView()
+      await updateTask(task.id, { ...task, status: !task.status });
+      await refreshCurrentView();
     } catch (err) {
-      showToast(err.message || 'Ошибка обновления', 'error')
+      showToast(err.message || "Ошибка обновления", "error");
     }
-  }
+  };
 
   const handleDeleteTask = async (id) => {
-    if (!window.confirm('Удалить задачу?')) return
+    if (!window.confirm("Удалить задачу?")) return;
     try {
-      await deleteTask(id)
-      showToast('Задача удалена', 'success')
-      await refreshCurrentView()
+      await deleteTask(id);
+      showToast("Задача удалена", "success");
+      await refreshCurrentView(true);
     } catch (err) {
-      showToast(err.message || 'Ошибка удаления', 'error')
+      showToast(err.message || "Ошибка удаления", "error");
     }
-  }
+  };
 
   const handleImport = async (file) => {
-    setImporting(true)
+    setImporting(true);
     try {
-      const content = await file.text()
-      const isJson = file.name.toLowerCase().endsWith('.json')
-      const format = isJson ? 'json' : 'csv'
-      await importTasks(format, content)
-      showToast(`${format.toUpperCase()} импортирован`, 'success')
-      resetToAll()
+      const content = await file.text();
+      const isJson = file.name.toLowerCase().endsWith(".json");
+      const format = isJson ? "json" : "csv";
+      await importTasks(format, content);
+      showToast(`${format.toUpperCase()} импортирован`, "success");
+      setEdges([]);
+      resetToAll();
     } catch (err) {
-      showToast(err.message || 'Ошибка импорта', 'error')
+      showToast(err.message || "Ошибка импорта", "error");
     } finally {
-      setImporting(false)
+      setImporting(false);
     }
-  }
+  };
 
   const handleExport = async (format) => {
-    setExporting(true)
+    setExporting(true);
     try {
-      await exportTasks(format)
+      await exportTasks(format);
     } catch (err) {
-      showToast(err.message || 'Ошибка экспорта', 'error')
+      showToast(err.message || "Ошибка экспорта", "error");
     } finally {
-      setExporting(false)
+      setExporting(false);
     }
-  }
+  };
 
   const activeFilterCount =
-    viewMode === 'filter' ? countFilledFilters(appliedFilters) : 0
+    viewMode === "filter" ? countFilledFilters(appliedFilters) : 0;
   const modeLabel = formatModeBanner(
     viewMode,
     sortConfig,
     activeSearch,
     appliedFilters,
     topNConfig,
-  )
+  );
 
   return (
     <div className="flex flex-col gap-5">
@@ -367,21 +443,21 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
       <TaskToolbar
         searchMode={searchMode}
         searchValue={searchValue}
-        onSearchModeChange={setSearchMode}
+        onSearchModeChange={handleSearchModeChange}
         onSearchValueChange={handleSearchValueChange}
         onSearchSubmit={handleSearchSubmit}
         onSearchClear={handleSearchClear}
         sortConfig={sortConfig}
-        isSortActive={viewMode === 'sorted'}
+        isSortActive={viewMode === "sorted"}
         onApplySort={handleApplySort}
         onResetSort={resetToAll}
         filterOpen={filterOpen}
         activeFilterCount={activeFilterCount}
-        onToggleFilter={() => setFilterOpen((prev) => !prev)}
+        onToggleFilter={handleToggleFilter}
         topNOpen={topNOpen}
-        isTopNActive={viewMode === 'top-n'}
+        isTopNActive={viewMode === "top-n"}
         topNConfig={topNConfig}
-        onToggleTopN={() => setTopNOpen((prev) => !prev)}
+        onToggleTopN={handleToggleTopN}
         onApplyTopN={handleApplyTopN}
       />
 
@@ -395,7 +471,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
         />
       )}
 
-      {viewMode !== 'all' && (
+      {viewMode !== "all" && (
         <div className="bg-sidebar border border-border rounded-lg px-3.5 py-2 flex items-center justify-between gap-3 text-sm">
           <span className="text-ink-muted">{modeLabel}</span>
           <button
@@ -414,7 +490,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
           Загрузка задач…
         </div>
       ) : tasks.length === 0 ? (
-        viewMode === 'by-id' ? (
+        viewMode === "by-id" ? (
           <EmptyState
             icon={SearchX}
             title={`Задача с ID ${activeSearch.value} не найдена`}
@@ -429,7 +505,7 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
               </button>
             }
           />
-        ) : viewMode !== 'all' ? (
+        ) : viewMode !== "all" ? (
           <EmptyState
             icon={SearchX}
             title="Ничего не найдено"
@@ -467,10 +543,11 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
             <TaskRow
               key={task.id}
               task={task}
-              rank={viewMode === 'top-n' ? index + 1 : undefined}
+              rank={viewMode === "top-n" ? index + 1 : undefined}
               onToggleStatus={handleToggleStatus}
               onEdit={openEditModal}
               onDelete={handleDeleteTask}
+              blockingTasks={blockingByTask.get(task.id) || []}
             />
           ))}
         </div>
@@ -484,5 +561,5 @@ export default function TasksPage({ showToast, onActiveCountSync }) {
         onSubmit={handleSaveTask}
       />
     </div>
-  )
+  );
 }

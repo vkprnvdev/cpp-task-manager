@@ -2,42 +2,45 @@
 
 @theme {
   /* Surfaces */
-  --color-sidebar: #FAF8F5;
-  --color-surface: #FFFFFF;
-  --color-surface-soft: #F5F2EC;
-  --color-border: #EAE6DF;
-  --color-border-hover: #D6D0C6;
+  --color-sidebar: #faf8f5;
+  --color-surface: #ffffff;
+  --color-surface-soft: #f5f2ec;
+  --color-border: #eae6df;
+  --color-border-hover: #d6d0c6;
 
   /* Text */
   --color-ink: #262422;
-  --color-ink-muted: #6E6A65;
-  --color-ink-subtle: #9E9891;
+  --color-ink-muted: #6e6a65;
+  --color-ink-subtle: #9e9891;
 
   /* Primary accent (Todoist terracotta) */
-  --color-accent: #D1453B;
-  --color-accent-hover: #B9382F;
-  --color-accent-soft: #FDF0EE;
+  --color-accent: #d1453b;
+  --color-accent-hover: #b9382f;
+  --color-accent-soft: #fdf0ee;
 
   /* Priority semantics */
-  --color-priority-high-bg: #FDECEB;
-  --color-priority-high: #C43E35;
-  --color-priority-medium-bg: #FDF4E3;
-  --color-priority-medium: #B4690E;
-  --color-priority-low-bg: #EEF3F7;
-  --color-priority-low: #4A6B82;
+  --color-priority-high-bg: #fdeceb;
+  --color-priority-high: #c43e35;
+  --color-priority-medium-bg: #fdf4e3;
+  --color-priority-medium: #b4690e;
+  --color-priority-low-bg: #eef3f7;
+  --color-priority-low: #4a6b82;
 
   /* Statuses and tags */
-  --color-done-bg: #EBF6EE;
-  --color-done: #2D7A4D;
-  --color-danger-bg: #FDECEB;
-  --color-danger: #C43E35;
-  --color-tag-bg: #F3F1EC;
-  --color-tag: #5C5852;
-  --color-tag-border: #E6E1D8;
+  --color-done-bg: #ebf6ee;
+  --color-done: #2d7a4d;
+  --color-danger-bg: #fdeceb;
+  --color-danger: #c43e35;
+  --color-tag-bg: #f3f1ec;
+  --color-tag: #5c5852;
+  --color-tag-border: #e6e1d8;
 
   /* Typography */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
 }
 
 @layer base {
@@ -89,4 +92,20 @@
     background-color: var(--color-border-hover);
     border-radius: 4px;
   }
+}
+
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%236E6A65' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 14px;
+  cursor: pointer;
+}
+
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }

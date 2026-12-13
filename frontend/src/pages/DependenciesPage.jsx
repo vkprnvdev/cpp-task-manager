@@ -1,113 +1,130 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { GitFork, Trash2 } from 'lucide-react'
-import { addDependency, getDependencies, removeDependency } from '../api/planning.js'
-import { getTasks } from '../api/tasks.js'
-import EmptyState from '../components/EmptyState.jsx'
-import PageHeader from '../components/PageHeader.jsx'
-import DependencyGraph from '../components/dependencies/DependencyGraph.jsx'
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { GitFork, Trash2 } from "lucide-react";
+import {
+  addDependency,
+  getDependencies,
+  removeDependency,
+} from "../api/planning.js";
+import { getTasks } from "../api/tasks.js";
+import EmptyState from "../components/EmptyState.jsx";
+import PageHeader from "../components/PageHeader.jsx";
+import DependencyGraph from "../components/dependencies/DependencyGraph.jsx";
 
 export default function DependenciesPage({ showToast }) {
-  const [tasks, setTasks] = useState([])
-  const [edges, setEdges] = useState([])
-  const [taskId, setTaskId] = useState('')
-  const [dependsOnId, setDependsOnId] = useState('')
-  const [showIsolated, setShowIsolated] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState('')
+  const [tasks, setTasks] = useState([]);
+  const [edges, setEdges] = useState([]);
+  const [taskId, setTaskId] = useState("");
+  const [dependsOnId, setDependsOnId] = useState("");
+  const [showIsolated, setShowIsolated] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
 
   const syncSelection = (nextTasks) => {
     setTaskId((current) => {
-      if (current && nextTasks.some((t) => String(t.id) === current)) return current
-      return nextTasks[0] ? String(nextTasks[0].id) : ''
-    })
+      if (current && nextTasks.some((t) => String(t.id) === current))
+        return current;
+      return nextTasks[0] ? String(nextTasks[0].id) : "";
+    });
     setDependsOnId((current) => {
-      if (current && nextTasks.some((t) => String(t.id) === current)) return current
-      return nextTasks[1] ? String(nextTasks[1].id) : ''
-    })
-  }
+      if (current && nextTasks.some((t) => String(t.id) === current))
+        return current;
+      return nextTasks[1] ? String(nextTasks[1].id) : "";
+    });
+  };
 
   const loadGraph = useCallback(async () => {
-    setLoading(true)
+    setLoading(true);
     try {
-      const [nextTasks, nextEdges] = await Promise.all([getTasks(), getDependencies()])
-      setTasks(nextTasks)
-      setEdges(nextEdges)
-      syncSelection(nextTasks)
+      const [nextTasks, nextEdges] = await Promise.all([
+        getTasks(),
+        getDependencies(),
+      ]);
+      setTasks(nextTasks);
+      setEdges(nextEdges);
+      syncSelection(nextTasks);
     } catch (err) {
-      setError(err.message || 'Не удалось загрузить зависимости')
+      setError(err.message || "Не удалось загрузить зависимости");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
-  }, [])
+  }, []);
 
   useEffect(() => {
-    let active = true
+    let active = true;
     Promise.all([getTasks(), getDependencies()])
       .then(([nextTasks, nextEdges]) => {
-        if (!active) return
-        setTasks(nextTasks)
-        setEdges(nextEdges)
-        syncSelection(nextTasks)
+        if (!active) return;
+        setTasks(nextTasks);
+        setEdges(nextEdges);
+        syncSelection(nextTasks);
       })
       .catch((err) => {
-        if (active) setError(err.message || 'Не удалось загрузить зависимости')
+        if (active) setError(err.message || "Не удалось загрузить зависимости");
       })
       .finally(() => {
-        if (active) setLoading(false)
-      })
+        if (active) setLoading(false);
+      });
     return () => {
-      active = false
-    }
-  }, [])
+      active = false;
+    };
+  }, []);
 
   const handleAdd = async (event) => {
-    event.preventDefault()
-    setError('')
+    event.preventDefault();
+    setError("");
     if (!taskId || !dependsOnId || taskId === dependsOnId) {
-      setError('Выберите две разные задачи для создания связи.')
-      return
+      setError("Выберите две разные задачи для создания связи.");
+      return;
     }
-    setSubmitting(true)
+    setSubmitting(true);
     try {
-      await addDependency(Number(taskId), Number(dependsOnId))
-      showToast('Зависимость добавлена', 'success')
-      await loadGraph()
+      await addDependency(Number(taskId), Number(dependsOnId));
+      showToast("Зависимость добавлена", "success");
+      await loadGraph();
     } catch (err) {
-      setError(err.message || 'Не удалось добавить зависимость')
+      setError(err.message || "Не удалось добавить зависимость");
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
-  }
+  };
+
+  const handleTaskIdChange = (nextTaskId) => {
+    setTaskId(nextTaskId);
+    if (nextTaskId === dependsOnId) {
+      const other = tasks.find((task) => String(task.id) !== nextTaskId);
+      setDependsOnId(other ? String(other.id) : "");
+    }
+  };
 
   const handleRemove = async (edge) => {
-    setError('')
-    setSubmitting(true)
+    setError("");
+    setSubmitting(true);
     try {
-      await removeDependency(edge.taskId, edge.dependsOnId)
-      showToast('Зависимость удалена', 'success')
-      await loadGraph()
+      await removeDependency(edge.taskId, edge.dependsOnId);
+      showToast("Зависимость удалена", "success");
+      await loadGraph();
     } catch (err) {
-      setError(err.message || 'Не удалось удалить зависимость')
+      setError(err.message || "Не удалось удалить зависимость");
     } finally {
-      setSubmitting(false)
+      setSubmitting(false);
     }
-  }
+  };
 
   const taskNames = useMemo(
     () => new Map(tasks.map((task) => [task.id, task.name])),
     [tasks],
-  )
+  );
 
   const graphTasks = useMemo(() => {
-    if (showIsolated) return tasks
-    const connectedIds = new Set()
+    if (showIsolated) return tasks;
+    const connectedIds = new Set();
     edges.forEach((edge) => {
-      connectedIds.add(edge.taskId)
-      connectedIds.add(edge.dependsOnId)
-    })
-    return tasks.filter((task) => connectedIds.has(task.id))
-  }, [tasks, edges, showIsolated])
+      connectedIds.add(edge.taskId);
+      connectedIds.add(edge.dependsOnId);
+    });
+    return tasks.filter((task) => connectedIds.has(task.id));
+  }, [tasks, edges, showIsolated]);
 
   return (
     <div className="flex flex-col gap-5">
@@ -129,7 +146,9 @@ export default function DependenciesPage({ showToast }) {
       <section className="bg-surface border border-border rounded-xl p-4 sm:p-5">
         <div className="flex items-baseline justify-between gap-2 flex-wrap mb-3">
           <h2 className="text-sm font-semibold text-ink">Добавить связь</h2>
-          <span className="text-xs text-ink-muted">Сначала выполняется B, затем A</span>
+          <span className="text-xs text-ink-muted">
+            Сначала выполняется B, затем A
+          </span>
         </div>
 
         <form
@@ -140,7 +159,7 @@ export default function DependenciesPage({ showToast }) {
             <span className="text-xs font-medium text-ink-muted">Задача A</span>
             <select
               value={taskId}
-              onChange={(event) => setTaskId(event.target.value)}
+              onChange={(event) => handleTaskIdChange(event.target.value)}
               required
               disabled={tasks.length === 0}
               className="w-full min-w-0 h-9 px-2.5 rounded-lg bg-surface border border-border text-sm text-ink"
@@ -157,7 +176,9 @@ export default function DependenciesPage({ showToast }) {
           </label>
 
           <label className="flex flex-col gap-1 min-w-0">
-            <span className="text-xs font-medium text-ink-muted">Зависит от задачи B</span>
+            <span className="text-xs font-medium text-ink-muted">
+              Зависит от задачи B
+            </span>
             <select
               value={dependsOnId}
               onChange={(event) => setDependsOnId(event.target.value)}
@@ -185,7 +206,7 @@ export default function DependenciesPage({ showToast }) {
             disabled={submitting || tasks.length < 2}
             className="h-9 px-4 rounded-lg text-sm font-medium bg-accent text-white hover:bg-accent-hover disabled:opacity-50 transition-colors"
           >
-            {submitting ? 'Сохранение…' : 'Добавить'}
+            {submitting ? "Сохранение…" : "Добавить"}
           </button>
         </form>
 
@@ -217,11 +238,13 @@ export default function DependenciesPage({ showToast }) {
         ) : graphTasks.length === 0 ? (
           <EmptyState
             icon={GitFork}
-            title={tasks.length === 0 ? 'Нет задач' : 'Нет связей между задачами'}
+            title={
+              tasks.length === 0 ? "Нет задач" : "Нет связей между задачами"
+            }
             description={
               tasks.length === 0
-                ? 'Добавьте задачи, чтобы построить граф зависимостей.'
-                : 'Добавьте зависимость выше или отметьте «Показать задачи без связей».'
+                ? "Добавьте задачи, чтобы построить граф зависимостей."
+                : "Добавьте зависимость выше или отметьте «Показать задачи без связей»."
             }
           />
         ) : (
@@ -235,18 +258,27 @@ export default function DependenciesPage({ showToast }) {
             </h3>
             <ul className="divide-y divide-border border border-border rounded-lg overflow-hidden">
               {edges.map((edge) => {
-                const sourceName = taskNames.get(edge.dependsOnId) || `Задача #${edge.dependsOnId}`
-                const targetName = taskNames.get(edge.taskId) || `Задача #${edge.taskId}`
+                const sourceName =
+                  taskNames.get(edge.dependsOnId) ||
+                  `Задача #${edge.dependsOnId}`;
+                const targetName =
+                  taskNames.get(edge.taskId) || `Задача #${edge.taskId}`;
                 return (
                   <li
                     key={`${edge.taskId}:${edge.dependsOnId}`}
                     className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm bg-surface hover:bg-surface-soft/55 transition-colors"
                   >
                     <span className="min-w-0 truncate text-ink">
-                      <span className="text-ink-muted tabular-nums">#{edge.dependsOnId}</span>{' '}
-                      {sourceName}{' '}
-                      <span className="text-accent mx-1" aria-hidden="true">→</span>{' '}
-                      <span className="text-ink-muted tabular-nums">#{edge.taskId}</span>{' '}
+                      <span className="text-ink-muted tabular-nums">
+                        #{edge.dependsOnId}
+                      </span>{" "}
+                      {sourceName}{" "}
+                      <span className="text-accent mx-1" aria-hidden="true">
+                        →
+                      </span>{" "}
+                      <span className="text-ink-muted tabular-nums">
+                        #{edge.taskId}
+                      </span>{" "}
                       {targetName}
                     </span>
                     <button
@@ -260,12 +292,12 @@ export default function DependenciesPage({ showToast }) {
                       <Trash2 size={15} aria-hidden="true" />
                     </button>
                   </li>
-                )
+                );
               })}
             </ul>
           </div>
         )}
       </section>
     </div>
-  )
+  );
 }
