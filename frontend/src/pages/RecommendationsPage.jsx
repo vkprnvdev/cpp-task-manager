@@ -112,12 +112,8 @@ export default function RecommendationsPage() {
     return map
   }, [edges])
 
-  const rankById = useMemo(
-    () => new Map(tasks.map((task, index) => [task.id, index + 1])),
-    [tasks],
-  )
-
-  // The server order stays as the row number; the sections only answer "can I start it now?"
+  // Rows keep the server order inside each section and are numbered from 1 there,
+  // so the first ready task is "1." and matches the recommended task card
   const sections = useMemo(() => {
     const isBlocked = (task) =>
       (prerequisitesByTask.get(task.id) || []).some((id) => {
@@ -221,11 +217,11 @@ export default function RecommendationsPage() {
                 </span>
               </h2>
               <div className="bg-surface border border-border rounded-xl overflow-hidden">
-                {section.tasks.map((task) => (
+                {section.tasks.map((task, index) => (
                   <PlanRow
                     key={task.id}
                     task={task}
-                    rank={rankById.get(task.id)}
+                    rank={index + 1}
                     prereqIds={prerequisitesByTask.get(task.id) || []}
                     tasksById={tasksById}
                   />
