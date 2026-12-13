@@ -95,7 +95,7 @@ export default function TaskRow({
       </div>
 
       <div className="flex items-center justify-between sm:justify-end gap-3 pl-8 sm:pl-0 shrink-0">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <PriorityBadge priority={task.priority} />
           <DeadlineLabel deadline={task.deadline} completed={task.status} />
         </div>

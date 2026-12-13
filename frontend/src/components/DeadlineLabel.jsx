@@ -7,14 +7,16 @@ export default function DeadlineLabel({ deadline, completed }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1 text-xs tabular-nums whitespace-nowrap ${
+      className={`inline-flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs tabular-nums ${
         overdue ? 'text-priority-high font-medium' : 'text-ink-muted'
       }`}
       title={overdue ? 'Дедлайн просрочен' : 'Дедлайн'}
     >
       <Calendar size={13} aria-hidden="true" />
-      <span>{formatDate(deadline)}</span>
-      {hint && <span className={overdue ? '' : 'text-ink-subtle'}>· {hint}</span>}
+      <span className="whitespace-nowrap">{formatDate(deadline)}</span>
+      {hint && (
+        <span className={`whitespace-nowrap ${overdue ? '' : 'text-ink-subtle'}`}>· {hint}</span>
+      )}
     </span>
   )
 }
