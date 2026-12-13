@@ -9,16 +9,31 @@ const MAX_LINES = 4
 
 // Splits a task name into lines that fit the node, so long names are not cut after a few words
 export function wrapLabel(text, maxChars, maxLines = MAX_LINES) {
-  const words = text.split(/\s+/).filter(Boolean)
+  // A word that does not fit even into the right padding of the node (a link, letters
+  // without spaces) is cut into pieces that join without a space; otherwise it runs past the frame
+  const tokens = []
+  text
+    .split(/\s+/)
+    .filter(Boolean)
+    .forEach((word) => {
+      if (word.length <= maxChars + 1) {
+        tokens.push({ text: word, glued: false })
+        return
+      }
+      for (let start = 0; start < word.length; start += maxChars) {
+        tokens.push({ text: word.slice(start, start + maxChars), glued: start > 0 })
+      }
+    })
+
   const lines = []
   let current = ''
-  words.forEach((word) => {
-    const candidate = current ? `${current} ${word}` : word
+  tokens.forEach(({ text: piece, glued }) => {
+    const candidate = current ? `${current}${glued ? '' : ' '}${piece}` : piece
     if (candidate.length <= maxChars || !current) {
       current = candidate
     } else {
       lines.push(current)
-      current = word
+      current = piece
     }
   })
   if (current) lines.push(current)
