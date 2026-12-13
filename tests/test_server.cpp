@@ -914,6 +914,55 @@ TEST_CASE("Server: изменения через API сразу записыва
     std::filesystem::remove_all(dir);
 }
 
+TEST_CASE("Server: правка, удаление связи и импорт тоже записываются на диск")
+{
+    const std::filesystem::path dir = freshDataDir("api_more");
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg, dir.string());
+
+    std::thread serverThread([&server]() { server.start(18098); });
+    waitForServer(18098);
+    httplib::Client cli("127.0.0.1", 18098);
+
+    REQUIRE(cli.Post("/api/tasks", R"({"name":"Купить колёса","priority":5,"deadline":"2026-12-20"})",
+                     "application/json"));
+    REQUIRE(cli.Post("/api/tasks", R"({"name":"Собрать машину","priority":8,"deadline":"2026-12-25"})",
+                     "application/json"));
+    REQUIRE(cli.Post("/api/dependencies", R"({"taskId":2,"dependsOnId":1})", "application/json"));
+
+    auto updated = cli.Put("/api/tasks/1",
+                           R"({"name":"Купить колёса","priority":5,"status":true,"deadline":"2026-12-20"})",
+                           "application/json");
+    REQUIRE(updated);
+    CHECK(updated->status == 200);
+    const nlohmann::json afterPut = readJson(dir / "tasks.json");
+    REQUIRE(afterPut.size() == 2);
+    CHECK(afterPut[0]["status"] == true);
+
+    auto unlinked = cli.Delete("/api/dependencies?taskId=2&dependsOnId=1");
+    REQUIRE(unlinked);
+    CHECK(unlinked->status == 200);
+    CHECK(readJson(dir / "dependencies.json").empty());
+
+    // Import replaces the list and clears links, and the files must say the same
+    REQUIRE(cli.Post("/api/dependencies", R"({"taskId":2,"dependsOnId":1})", "application/json"));
+    const nlohmann::json importBody = {
+        {"format", "json"},
+        {"content", R"([{"id":10,"name":"Новая","priority":3,"status":false,"deadline":"2026-12-30","tags":[]}])"}};
+    auto imported = cli.Post("/api/tasks/import", importBody.dump(), "application/json");
+    REQUIRE(imported);
+    CHECK(imported->status == 200);
+    const nlohmann::json afterImport = readJson(dir / "tasks.json");
+    REQUIRE(afterImport.size() == 1);
+    CHECK(afterImport[0]["id"] == 10);
+    CHECK(readJson(dir / "dependencies.json").empty());
+
+    server.stop();
+    serverThread.join();
+    std::filesystem::remove_all(dir);
+}
+
 TEST_CASE("Server: испорченный файл задач не загружается")
 {
     const std::filesystem::path dir = freshDataDir("broken");
@@ -943,6 +992,29 @@ TEST_CASE("Server: связь с несуществующей задачей п�
     REQUIRE(server.loadData(errorMsg));
     CHECK(tm.getAllTasks().size() == 1);
     CHECK(dg.getAdjacencyList().empty());
+
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE("Server: связь из файла, замыкающая цикл, пропускается при загрузке")
+{
+    const std::filesystem::path dir = freshDataDir("cycle");
+    writeText(dir / "tasks.json",
+              R"([{"id":1,"name":"Купить колёса","priority":5,"status":false,"deadline":"2026-12-20","tags":[]},)"
+              R"({"id":2,"name":"Собрать машину","priority":8,"status":false,"deadline":"2026-12-25","tags":[]}])");
+    writeText(dir / "dependencies.json", R"([{"taskId":2,"dependsOnId":1},{"taskId":1,"dependsOnId":2}])");
+
+    TaskManager tm;
+    DependencyGraph dg;
+    Server server(tm, dg, dir.string());
+    std::string errorMsg;
+    REQUIRE(server.loadData(errorMsg));
+    CHECK(tm.getAllTasks().size() == 2);
+    CHECK_FALSE(dg.hasCycleDFS());
+    const auto &adj = dg.getAdjacencyList();
+    REQUIRE(adj.count(1) == 1);
+    CHECK(adj.at(1) == std::vector<int>{2});
+    CHECK((adj.count(2) == 0 || adj.at(2).empty()));
 
     std::filesystem::remove_all(dir);
 }
